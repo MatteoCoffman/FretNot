@@ -3,18 +3,38 @@ const proxyUrl = import.meta.env.VITE_GEMINI_PROXY_URL ?? "/api/gemini";
 export const AI_UNAVAILABLE_MESSAGE =
   "Oops, we're out of credits today! Check back soon for AI feature access.";
 
+export const GEMINI_BUSY_MESSAGE =
+  "Google's Gemini AI is temporarily overloaded. FretNot is working fine — please try again in a few minutes.";
+
 const stripCodeFence = (text: string) =>
   text.replace(/```json/gi, "").replace(/```/g, "").trim();
+
+const isGeminiCapacityError = (status: number, message: string) => {
+  const lower = message.toLowerCase();
+  return (
+    lower.includes("high demand") ||
+    lower.includes("spikes in demand") ||
+    lower.includes("model is overloaded") ||
+    lower.includes("overloaded") ||
+    lower.includes("temporarily unavailable") ||
+    (status === 503 && !lower.includes("quota")) ||
+    (status === 429 &&
+      (lower.includes("high demand") ||
+        lower.includes("try again later") ||
+        lower.includes("overloaded")))
+  );
+};
 
 const isQuotaOrRateLimitError = (status: number, message: string) => {
   const lower = message.toLowerCase();
   return (
-    status === 429 ||
     lower.includes("quota exceeded") ||
     lower.includes("exceeded your current quota") ||
     lower.includes("rate limit") ||
-    lower.includes("resource_exhausted") ||
+    (lower.includes("resource_exhausted") && lower.includes("quota")) ||
     lower.includes("limit: 0") ||
+    (status === 429 &&
+      (lower.includes("quota") || lower.includes("resource_exhausted"))) ||
     (status === 403 &&
       (lower.includes("quota") ||
         lower.includes("billing") ||
@@ -23,6 +43,9 @@ const isQuotaOrRateLimitError = (status: number, message: string) => {
 };
 
 export function formatAiErrorForUser(status: number, message: string): string {
+  if (isGeminiCapacityError(status, message)) {
+    return GEMINI_BUSY_MESSAGE;
+  }
   if (isQuotaOrRateLimitError(status, message)) {
     return AI_UNAVAILABLE_MESSAGE;
   }

@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Chord, Interval, Note } from "@tonaljs/tonal";
 import "./App.css";
+import { useFretboardFit } from "./hooks/useFretboardFit";
 import {
   ChordSummary,
   ProgressionSuggestion,
@@ -385,6 +386,8 @@ type SelectedNote = {
 };
 
 function App() {
+  const { wrapRef: fretboardWrapRef, layoutRef: fretboardLayoutRef } =
+    useFretboardFit();
   const [selectedFrets, setSelectedFrets] = useState<number[]>(emptySelection);
   const [rootNote, setRootNote] = useState<string>("E");
   const [chordQuality, setChordQuality] = useState<ChordQuality>(
@@ -944,18 +947,20 @@ const detectedChords = useMemo(() => {
   return (
     <div className="app-shell">
       <header className="hero">
-        <p className="eyebrow">FretNot</p>
-        <h1>Visual chord explorer for modern guitarists</h1>
+        <div className="hero-inner">
+          <p className="eyebrow">FretNot</p>
+          <h1>Visual chord explorer</h1>
+        </div>
         <p className="lede">
-          Tap the fretboard, detect shapes instantly, or drop in a root +
-          quality to sketch voicings up to the 15th fret.
+          Tap the fretboard to detect chords, or sketch voicings below.
         </p>
       </header>
 
       <div className="workspace">
         <section className="fretboard-card">
           <div className="fretboard-scroll">
-            <div className="fretboard-layout">
+            <div className="fretboard-scale-wrap" ref={fretboardWrapRef}>
+              <div className="fretboard-layout" ref={fretboardLayoutRef}>
               <div className="fretboard">
                 {STRINGS.map((stringMeta, stringIdx) => (
                   <div key={stringMeta.id} className="string-row">
@@ -1052,10 +1057,19 @@ const detectedChords = useMemo(() => {
                 })}
                 <div className="string-roles-rail-spacer" aria-hidden="true" />
               </aside>
+              </div>
             </div>
           </div>
 
-          <div className="live-panel" aria-live="polite">
+          <p className="board-footnote">
+            Click any fret (open string = 0) to place a finger. Tap again to
+            mute. Plotted voicings stay within a 5-fret hand span — use
+            alternate fingering to explore another playable shape.
+          </p>
+        </section>
+
+        <aside className="detection-panel" aria-live="polite">
+          <div className="live-panel">
             <div className="live-panel-header">
               <div className="live-panel-title">
                 <h2>Chord detection</h2>
@@ -1151,17 +1165,12 @@ const detectedChords = useMemo(() => {
               </ul>
             )}
           </div>
+        </aside>
+      </div>
 
-          <p className="board-footnote">
-            Click any fret (open string = 0) to place a finger. Tap again to
-            mute. Plotted voicings stay within a 5-fret hand span — use
-            alternate fingering to explore another playable shape.
-          </p>
-        </section>
-
-        <aside className="control-panel">
-          <section className="panel-block">
-            <h2>Chord sketcher</h2>
+      <div className="tools-row">
+        <section className="panel-block">
+          <h2>Chord sketcher</h2>
             <p className="muted panel-intro">
               Pick a root and quality to plot a voicing on the board.
             </p>
@@ -1410,7 +1419,6 @@ const detectedChords = useMemo(() => {
               )}
             </div>
           </details>
-        </aside>
       </div>
     </div>
   );
