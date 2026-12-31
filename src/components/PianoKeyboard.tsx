@@ -70,6 +70,7 @@ export interface PianoKeyboardProps {
   interactive?: boolean;
   compact?: boolean;
   disableMidiTrigger?: boolean;
+  disableMobileAutoWindow?: boolean;
   onNoteDown?: (midi: number) => void;
   onNoteUp?: (midi: number) => void;
   className?: string;
@@ -118,6 +119,7 @@ export function PianoKeyboard({
   interactive = true,
   compact = false,
   disableMidiTrigger = false,
+  disableMobileAutoWindow = false,
   onNoteDown,
   onNoteUp,
   className = "",
@@ -138,7 +140,7 @@ export function PianoKeyboard({
   const [mobileWindowStart, setMobileWindowStart] = useState<number>(() =>
     Math.max(requestedStart, Math.min(48, requestedEnd - 24))
   );
-  const [forceFullRangeOnMobile, setForceFullRangeOnMobile] = useState<boolean>(false);
+  const [mobileWindowSpan, setMobileWindowSpan] = useState<12 | 24>(24);
 
   useEffect(() => {
     const el = containerRef.current;
@@ -158,9 +160,11 @@ export function PianoKeyboard({
     [requestedStart, requestedEnd]
   );
 
-  // Only activate compact 2-octave mobile windowing when keys would become uncomfortably skinny
+  // Only activate compact 1/2-octave mobile windowing when keys would become uncomfortably skinny
+  // (e.g. Quizzer/Fluency's fixed 49-key board on phones) and caller hasn't opted out.
   const needsMobileWindow =
-    containerWidth < 680 &&
+    !disableMobileAutoWindow &&
+    containerWidth < 640 &&
     requestedEnd - requestedStart > 24 &&
     containerWidth / requestedWhiteCount < MIN_COMFORTABLE_WHITE_KEY_PX;
 
@@ -174,31 +178,27 @@ export function PianoKeyboard({
     [targetNoteArray]
   );
 
-  // Auto-center the 2-octave mobile window around targetNotes (e.g. Quizzer/Sight-Reading)
+  // Auto-center the mobile window around targetNotes (e.g. Quizzer/Sight-Reading)
   useEffect(() => {
     if (!needsMobileWindow) return;
+    const maxStart = Math.max(requestedStart, requestedEnd - mobileWindowSpan);
     if (targetNoteArray.length > 0) {
       const minT = Math.min(...targetNoteArray);
       const maxT = Math.max(...targetNoteArray);
       const mid = (minT + maxT) / 2;
-      // Snap window start to C octave near the target center
-      const idealStart = Math.floor((mid - 12) / 12) * 12;
-      const clampedStart = Math.max(
-        requestedStart,
-        Math.min(requestedEnd - 24, idealStart)
-      );
+      const idealStart = Math.floor((mid - mobileWindowSpan / 2) / 12) * 12;
+      const clampedStart = Math.max(requestedStart, Math.min(maxStart, idealStart));
       setMobileWindowStart(clampedStart);
     } else {
       setMobileWindowStart((prev) =>
-        Math.max(requestedStart, Math.min(requestedEnd - 24, prev))
+        Math.max(requestedStart, Math.min(maxStart, prev))
       );
     }
-  }, [needsMobileWindow, targetNoteKey, requestedStart, requestedEnd, targetNoteArray]);
+  }, [needsMobileWindow, mobileWindowSpan, targetNoteKey, requestedStart, requestedEnd, targetNoteArray]);
 
-  const useWindowedRange = needsMobileWindow && !forceFullRangeOnMobile;
-  const startMidi = useWindowedRange ? mobileWindowStart : requestedStart;
-  const endMidi = useWindowedRange
-    ? Math.min(requestedEnd, mobileWindowStart + 24)
+  const startMidi = needsMobileWindow ? mobileWindowStart : requestedStart;
+  const endMidi = needsMobileWindow
+    ? Math.min(requestedEnd, mobileWindowStart + mobileWindowSpan)
     : requestedEnd;
 
   const activeSet = useMemo(() => new Set(activeMidis), [activeMidis]);
@@ -365,7 +365,7 @@ export function PianoKeyboard({
     : "h-44 sm:h-52 md:h-56";
 
   const canShiftDown = mobileWindowStart > requestedStart;
-  const canShiftUp = mobileWindowStart + 24 < requestedEnd;
+  const canShiftUp = mobileWindowStart + mobileWindowSpan < requestedEnd;
   const startLabel = Note.fromMidiSharps(startMidi) || `${startMidi}`;
   const endLabel = Note.fromMidiSharps(endMidi) || `${endMidi}`;
 
@@ -374,54 +374,64 @@ export function PianoKeyboard({
       ref={containerRef}
       className={`relative w-full select-none overflow-hidden rounded-2xl border border-[var(--line-strong)] bg-[#110e0b] p-2 pt-3 shadow-[inset_0_6px_14px_rgba(0,0,0,0.65),0_16px_32px_rgba(0,0,0,0.4)] ${className}`}
     >
-      {/* Mobile-only 2-Octave Window Stepper (never appears on desktop) */}
+      {/* Mobile-only 1/2-Octave Window Stepper (never appears on desktop) */}
       {needsMobileWindow && (
         <div className="mb-2 flex items-center justify-between gap-2 px-1 text-[11px] text-[var(--ivory-muted)]">
-          <div className="flex items-center gap-1.5">
-            {!forceFullRangeOnMobile && (
-              <>
-                <button
-                  type="button"
-                  disabled={!canShiftDown}
-                  onClick={() =>
-                    setMobileWindowStart((s) => Math.max(requestedStart, s - 12))
-                  }
-                  aria-label="Shift visible keyboard down one octave"
-                  className="inline-flex items-center gap-0.5 rounded-lg border border-[var(--line-strong)] bg-white/5 px-2 py-1 font-semibold text-[var(--ivory)] disabled:opacity-35"
-                >
-                  <ChevronLeft className="h-3.5 w-3.5" />
-                  Oct
-                </button>
-                <span className="font-mono-tech px-1 font-semibold text-[var(--brass)]">
-                  {startLabel}–{endLabel}
-                </span>
-                <button
-                  type="button"
-                  disabled={!canShiftUp}
-                  onClick={() =>
-                    setMobileWindowStart((s) => Math.min(requestedEnd - 24, s + 12))
-                  }
-                  aria-label="Shift visible keyboard up one octave"
-                  className="inline-flex items-center gap-0.5 rounded-lg border border-[var(--line-strong)] bg-white/5 px-2 py-1 font-semibold text-[var(--ivory)] disabled:opacity-35"
-                >
-                  Oct
-                  <ChevronRight className="h-3.5 w-3.5" />
-                </button>
-              </>
-            )}
-            {forceFullRangeOnMobile && (
-              <span className="font-mono-tech text-[var(--ivory-muted)]">
-                Full range ({startLabel}–{endLabel})
-              </span>
-            )}
+          <div className="inline-flex rounded-lg border border-[var(--line)] bg-white/5 p-0.5">
+            <button
+              type="button"
+              onClick={() => setMobileWindowSpan(12)}
+              className={`rounded-md px-2 py-0.5 text-[10px] font-semibold transition ${
+                mobileWindowSpan === 12
+                  ? "bg-[var(--brass)]/25 text-[var(--ember)]"
+                  : "text-[var(--ivory-muted)]"
+              }`}
+            >
+              1 Oct
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileWindowSpan(24)}
+              className={`rounded-md px-2 py-0.5 text-[10px] font-semibold transition ${
+                mobileWindowSpan === 24
+                  ? "bg-[var(--brass)]/25 text-[var(--ember)]"
+                  : "text-[var(--ivory-muted)]"
+              }`}
+            >
+              2 Oct
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setForceFullRangeOnMobile((v) => !v)}
-            className="rounded-lg border border-[var(--line)] bg-white/5 px-2 py-1 text-[10px] font-semibold text-[var(--ivory-muted)] hover:text-[var(--ivory)]"
-          >
-            {forceFullRangeOnMobile ? "2-Oct Zoom" : "Show Full"}
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              disabled={!canShiftDown}
+              onClick={() =>
+                setMobileWindowStart((s) => Math.max(requestedStart, s - 12))
+              }
+              aria-label="Shift visible keyboard down one octave"
+              className="inline-flex items-center gap-0.5 rounded-lg border border-[var(--line-strong)] bg-white/5 px-2 py-1 font-semibold text-[var(--ivory)] disabled:opacity-35"
+            >
+              <ChevronLeft className="h-3.5 w-3.5" />
+              Oct
+            </button>
+            <span className="font-mono-tech px-1 font-semibold text-[var(--brass)]">
+              {startLabel}–{endLabel}
+            </span>
+            <button
+              type="button"
+              disabled={!canShiftUp}
+              onClick={() =>
+                setMobileWindowStart((s) =>
+                  Math.min(requestedEnd - mobileWindowSpan, s + 12)
+                )
+              }
+              aria-label="Shift visible keyboard up one octave"
+              className="inline-flex items-center gap-0.5 rounded-lg border border-[var(--line-strong)] bg-white/5 px-2 py-1 font-semibold text-[var(--ivory)] disabled:opacity-35"
+            >
+              Oct
+              <ChevronRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       )}
 

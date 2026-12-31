@@ -43,15 +43,10 @@ export interface AppState {
 }
 
 function getInitialKeyboardRange(): KeyboardRange {
-  if (typeof window !== "undefined") {
-    if (window.innerWidth < 640) {
-      return { startMidi: 48, endMidi: 72 }; // 25-key (2 octaves, C3–C5) on phones
-    }
-    if (window.innerWidth < 900) {
-      return { startMidi: 48, endMidi: 84 }; // 37-key (3 octaves, C3–C6) on compact tablets
-    }
+  if (typeof window !== "undefined" && window.innerWidth >= 640 && window.innerWidth < 900) {
+    return { startMidi: 48, endMidi: 84 }; // 37-key (3 octaves, C3–C6) on compact tablets/landscape phones
   }
-  return { startMidi: 36, endMidi: 84 }; // 49-key (4 octaves, C2–C6) default on desktop
+  return { startMidi: 36, endMidi: 84 }; // 49-key (4 octaves, C2–C6) default on desktop & landscape
 }
 
 export const useAppStore = create<AppState>((set) => ({

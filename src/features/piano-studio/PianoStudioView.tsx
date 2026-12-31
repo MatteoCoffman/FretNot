@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Chord, Note, Scale } from "@tonaljs/tonal";
-import { Keyboard, Layers, Play, Sparkles } from "lucide-react";
+import { ChevronLeft, ChevronRight, Keyboard, Layers, Play, Sparkles } from "lucide-react";
 import { useLiveMidiStore } from "../../store/useLiveMidiStore";
 import { useAppStore } from "../../store/useAppStore";
 import { midiEngine } from "../../engines/midi/midiEngine";
@@ -82,6 +82,21 @@ export function PianoStudioView() {
   const [qwertyOctave, setQwertyOctave] = useState<number>(() =>
     midiEngine.getQwertyBaseOctave()
   );
+  const [isMobilePortrait, setIsMobilePortrait] = useState<boolean>(() =>
+    typeof window !== "undefined" ? window.innerWidth < 640 : false
+  );
+  const [portraitSpan, setPortraitSpan] = useState<12 | 24>(24);
+  const [portraitStartMidi, setPortraitStartMidi] = useState<number>(48); // C3
+
+  useEffect(() => {
+    const onResize = () => setIsMobilePortrait(window.innerWidth < 640);
+    window.addEventListener("resize", onResize);
+    window.addEventListener("orientationchange", onResize);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("orientationchange", onResize);
+    };
+  }, []);
 
   useEffect(() => {
     return midiEngine.onQwertyOctaveChange((oct) => setQwertyOctave(oct));
@@ -234,68 +249,135 @@ export function PianoStudioView() {
         {/* Keyboard Controls Toolbar */}
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            {/* Key Range Presets */}
-            <div className="inline-flex rounded-xl border border-[var(--line)] bg-[var(--ink-soft)] p-0.5">
-              {KEYBOARD_RANGES.map((preset) => {
-                const active =
-                  keyboardRange.startMidi === preset.startMidi &&
-                  keyboardRange.endMidi === preset.endMidi;
-                return (
+            {/* Mobile Portrait Controls (<640px): 1 Oct / 2 Oct + Octave Stepper */}
+            {isMobilePortrait ? (
+              <div className="flex w-full items-center justify-between gap-2">
+                <div className="inline-flex rounded-xl border border-[var(--line)] bg-[var(--ink-soft)] p-0.5">
                   <button
-                    key={preset.desktopLabel}
                     type="button"
-                    onClick={() =>
-                      setKeyboardRange({
-                        startMidi: preset.startMidi,
-                        endMidi: preset.endMidi,
-                      })
-                    }
-                    className={`rounded-lg px-2 py-1 text-xs font-semibold transition cursor-pointer sm:px-2.5 ${
-                      active
+                    onClick={() => setPortraitSpan(12)}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                      portraitSpan === 12
                         ? "bg-[var(--brass)]/25 text-[var(--ember)]"
                         : "text-[var(--ivory-muted)] hover:text-[var(--ivory)]"
                     }`}
                   >
-                    <span className="sm:hidden">{preset.label}k</span>
-                    <span className="hidden sm:inline">{preset.desktopLabel}</span>
+                    1 Oct
                   </button>
-                );
-              })}
-            </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPortraitSpan(24);
+                      setPortraitStartMidi((s) => Math.min(84, s));
+                    }}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                      portraitSpan === 24
+                        ? "bg-[var(--brass)]/25 text-[var(--ember)]"
+                        : "text-[var(--ivory-muted)] hover:text-[var(--ivory)]"
+                    }`}
+                  >
+                    2 Oct
+                  </button>
+                </div>
 
-            {/* Octave Shift for 25/37/49-key ranges */}
-            {keyboardRange.endMidi - keyboardRange.startMidi < 87 && (
-              <div className="inline-flex items-center gap-0.5 rounded-xl border border-[var(--line)] bg-[var(--ink-soft)] px-1.5 py-0.5 text-xs text-[var(--ivory-muted)]">
-                <button
-                  type="button"
-                  aria-label="Shift keyboard down an octave"
-                  disabled={keyboardRange.startMidi <= 21}
-                  onClick={() => {
-                    const span = keyboardRange.endMidi - keyboardRange.startMidi;
-                    const nextStart = Math.max(21, keyboardRange.startMidi - 12);
-                    setKeyboardRange({ startMidi: nextStart, endMidi: nextStart + span });
-                  }}
-                  className="rounded px-1.5 py-0.5 text-[var(--ivory)] hover:bg-white/10 disabled:opacity-35 cursor-pointer"
-                >
-                  −
-                </button>
-                <span className="px-1 font-mono-tech text-[11px] text-[var(--brass)]">
-                  Oct
-                </span>
-                <button
-                  type="button"
-                  aria-label="Shift keyboard up an octave"
-                  disabled={keyboardRange.endMidi >= 108}
-                  onClick={() => {
-                    const span = keyboardRange.endMidi - keyboardRange.startMidi;
-                    const nextEnd = Math.min(108, keyboardRange.endMidi + 12);
-                    setKeyboardRange({ startMidi: nextEnd - span, endMidi: nextEnd });
-                  }}
-                  className="rounded px-1.5 py-0.5 text-[var(--ivory)] hover:bg-white/10 disabled:opacity-35 cursor-pointer"
-                >
-                  +
-                </button>
+                <div className="inline-flex items-center gap-1 rounded-xl border border-[var(--line)] bg-[var(--ink-soft)] px-1.5 py-0.5 text-xs">
+                  <button
+                    type="button"
+                    aria-label="Shift keyboard down an octave"
+                    disabled={portraitStartMidi <= 24}
+                    onClick={() =>
+                      setPortraitStartMidi((s) => Math.max(24, s - 12))
+                    }
+                    className="inline-flex items-center rounded px-1.5 py-0.5 text-[var(--ivory)] hover:bg-white/10 disabled:opacity-35 cursor-pointer"
+                  >
+                    <ChevronLeft className="h-3.5 w-3.5" />
+                    Oct
+                  </button>
+                  <span className="px-1 font-mono-tech text-[11px] font-semibold text-[var(--brass)]">
+                    {Note.fromMidiSharps(portraitStartMidi)}–
+                    {Note.fromMidiSharps(portraitStartMidi + portraitSpan)}
+                  </span>
+                  <button
+                    type="button"
+                    aria-label="Shift keyboard up an octave"
+                    disabled={portraitStartMidi + portraitSpan >= 108}
+                    onClick={() =>
+                      setPortraitStartMidi((s) =>
+                        Math.min(108 - portraitSpan, s + 12)
+                      )
+                    }
+                    className="inline-flex items-center rounded px-1.5 py-0.5 text-[var(--ivory)] hover:bg-white/10 disabled:opacity-35 cursor-pointer"
+                  >
+                    Oct
+                    <ChevronRight className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
+            ) : (
+              <>
+                {/* Desktop / Landscape Key Range Presets */}
+                <div className="inline-flex rounded-xl border border-[var(--line)] bg-[var(--ink-soft)] p-0.5">
+                  {KEYBOARD_RANGES.map((preset) => {
+                    const active =
+                      keyboardRange.startMidi === preset.startMidi &&
+                      keyboardRange.endMidi === preset.endMidi;
+                    return (
+                      <button
+                        key={preset.desktopLabel}
+                        type="button"
+                        onClick={() =>
+                          setKeyboardRange({
+                            startMidi: preset.startMidi,
+                            endMidi: preset.endMidi,
+                          })
+                        }
+                        className={`rounded-lg px-2 py-1 text-xs font-semibold transition cursor-pointer sm:px-2.5 ${
+                          active
+                            ? "bg-[var(--brass)]/25 text-[var(--ember)]"
+                            : "text-[var(--ivory-muted)] hover:text-[var(--ivory)]"
+                        }`}
+                      >
+                        {preset.desktopLabel}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Octave Shift for 25/37/49/61-key ranges */}
+                {keyboardRange.endMidi - keyboardRange.startMidi < 87 && (
+                  <div className="inline-flex items-center gap-0.5 rounded-xl border border-[var(--line)] bg-[var(--ink-soft)] px-1.5 py-0.5 text-xs text-[var(--ivory-muted)]">
+                    <button
+                      type="button"
+                      aria-label="Shift keyboard down an octave"
+                      disabled={keyboardRange.startMidi <= 21}
+                      onClick={() => {
+                        const span = keyboardRange.endMidi - keyboardRange.startMidi;
+                        const nextStart = Math.max(21, keyboardRange.startMidi - 12);
+                        setKeyboardRange({ startMidi: nextStart, endMidi: nextStart + span });
+                      }}
+                      className="rounded px-1.5 py-0.5 text-[var(--ivory)] hover:bg-white/10 disabled:opacity-35 cursor-pointer"
+                    >
+                      −
+                    </button>
+                    <span className="px-1 font-mono-tech text-[11px] text-[var(--brass)]">
+                      Oct
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="Shift keyboard up an octave"
+                      disabled={keyboardRange.endMidi >= 108}
+                      onClick={() => {
+                        const span = keyboardRange.endMidi - keyboardRange.startMidi;
+                        const nextEnd = Math.min(108, keyboardRange.endMidi + 12);
+                        setKeyboardRange({ startMidi: nextEnd - span, endMidi: nextEnd });
+                      }}
+                      className="rounded px-1.5 py-0.5 text-[var(--ivory)] hover:bg-white/10 disabled:opacity-35 cursor-pointer"
+                    >
+                      +
+                    </button>
+                  </div>
+                )}
+              </>
             )}
 
             {/* QWERTY Hints & Octave (desktop only) */}
@@ -378,6 +460,13 @@ export function PianoStudioView() {
 
         {/* Interactive Responsive Piano */}
         <PianoKeyboard
+          startMidi={isMobilePortrait ? portraitStartMidi : keyboardRange.startMidi}
+          endMidi={
+            isMobilePortrait
+              ? portraitStartMidi + portraitSpan
+              : keyboardRange.endMidi
+          }
+          disableMobileAutoWindow
           activeMidis={effectiveMidis}
           toneRoles={detected.toneRoles}
           roleByPitchClass={detected.roleByPitchClass}
