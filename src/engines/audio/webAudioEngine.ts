@@ -1,6 +1,13 @@
-import { Soundfont, SplendidGrandPiano } from "smplr";
+import { CacheStorage, Soundfont, SplendidGrandPiano } from "smplr";
 import { useAppStore } from "../../store/useAppStore";
 import type { AudioChannel, AudioEngineAPI } from "./types";
+
+function getSmplrStorage(): CacheStorage | undefined {
+  if (typeof window !== "undefined" && "caches" in window) {
+    return new CacheStorage("fretnot-smplr-v1");
+  }
+  return undefined;
+}
 
 interface SynthVoice {
   stop: (releaseSec?: number) => void;
@@ -99,10 +106,12 @@ export class WebAudioEngine implements AudioEngineAPI {
   private piano: SplendidGrandPiano | null = null;
   private pianoLoaded = false;
   private pianoLoading = false;
+  private pianoLoadFailed = false;
   private pianoLoadPromise: Promise<void> | null = null;
   private guitar: Soundfont | null = null;
   private guitarLoaded = false;
   private guitarLoading = false;
+  private guitarLoadFailed = false;
   private guitarLoadPromise: Promise<void> | null = null;
   private ready = false;
   private volume = 0.85;
@@ -112,6 +121,9 @@ export class WebAudioEngine implements AudioEngineAPI {
   // Active voices keyed by `${channel}:${midi}`
   private activeSynthVoices = new Map<string, SynthVoice>();
   private activeSmplrStops = new Map<string, { stop: SmplrStopFn; sustained: boolean }>();
+  // Tracks active noteOn tokens so async first-note startup never gets stuck if key released early
+  private heldKeyTokens = new Map<string, number>();
+  private nextKeyToken = 1;
 
   // Metronome scheduler state
   private metronomeTimer: ReturnType<typeof setInterval> | null = null;
@@ -143,10 +155,13 @@ export class WebAudioEngine implements AudioEngineAPI {
       return;
     }
     this.pianoLoading = true;
+    this.pianoLoadFailed = false;
     try {
+      const storage = getSmplrStorage();
       const piano = new SplendidGrandPiano(this.ctx, {
         destination: this.masterGain,
         decayTime: 0.5,
+        ...(storage ? { storage } : {}),
       });
       this.piano = piano;
       this.pianoLoadPromise = piano.load
@@ -157,9 +172,11 @@ export class WebAudioEngine implements AudioEngineAPI {
         .catch(() => {
           this.pianoLoaded = false;
           this.pianoLoading = false;
+          this.pianoLoadFailed = true;
         });
     } catch {
       this.pianoLoading = false;
+      this.pianoLoadFailed = true;
     }
   }
 
@@ -168,10 +185,13 @@ export class WebAudioEngine implements AudioEngineAPI {
       return;
     }
     this.guitarLoading = true;
+    this.guitarLoadFailed = false;
     try {
+      const storage = getSmplrStorage();
       const guitar = new Soundfont(this.ctx, {
         instrument: "acoustic_guitar_nylon",
         destination: this.masterGain,
+        ...(storage ? { storage } : {}),
       });
       this.guitar = guitar;
       this.guitarLoadPromise = guitar.load
@@ -182,10 +202,78 @@ export class WebAudioEngine implements AudioEngineAPI {
         .catch(() => {
           this.guitarLoaded = false;
           this.guitarLoading = false;
+          this.guitarLoadFailed = true;
         });
     } catch {
       this.guitarLoading = false;
+      this.guitarLoadFailed = true;
     }
+  }
+
+  /**
+   * Executes synchronously when the AudioContext is running and the target
+   * instrument is already loaded (or failed offline). On cold startup / first
+   * tap right after a refresh, waits for ctx.resume() + the in-flight sample
+   * decode so Note #1 uses the EXACT same sampled instrument & clean attack
+   * as every note that follows.
+   */
+  private runWhenInstrumentReady(
+    kind: "piano" | "guitar",
+    fn: (ctx: AudioContext, waitedMs: number) => void
+  ): void {
+    const ctx = this.ensureContextSync();
+    if (!ctx || this.muted) return;
+
+    if (kind === "guitar") {
+      this.ensureGuitarInstrumentLoading();
+    } else {
+      this.ensurePianoInstrumentLoading();
+    }
+
+    const isLoadedOrFailed =
+      kind === "guitar"
+        ? this.guitarLoaded || this.guitarLoadFailed
+        : this.pianoLoaded || this.pianoLoadFailed;
+
+    // Fast synchronous zero-latency path for all normal playing
+    if (ctx.state === "running" && isLoadedOrFailed) {
+      fn(ctx, 0);
+      return;
+    }
+
+    const startedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
+    const waitTasks: Promise<unknown>[] = [];
+
+    if (ctx.state === "suspended") {
+      waitTasks.push(
+        ctx
+          .resume()
+          .then(() => {
+            this.ready = ctx.state === "running";
+            if (this.ready) {
+              useAppStore.getState().setAudioReady(true);
+            }
+          })
+          .catch(() => undefined)
+      );
+    }
+
+    const loadPromise =
+      kind === "guitar" ? this.guitarLoadPromise : this.pianoLoadPromise;
+    if (!isLoadedOrFailed && loadPromise) {
+      waitTasks.push(
+        Promise.race([
+          loadPromise,
+          new Promise<void>((resolve) => setTimeout(resolve, 2500)),
+        ])
+      );
+    }
+
+    void Promise.allSettled(waitTasks).then(() => {
+      if (this.muted) return;
+      const now = typeof performance !== "undefined" ? performance.now() : Date.now();
+      fn(ctx, Math.max(0, now - startedAt));
+    });
   }
 
   /**
@@ -443,9 +531,6 @@ export class WebAudioEngine implements AudioEngineAPI {
   }
 
   noteOn(midi: number, vel = 0.85, channel: AudioChannel = "live"): void {
-    const ctx = this.ensureContextSync();
-    if (!ctx || this.muted) return;
-
     const velNorm = normalizeVelocity(vel);
     if (velNorm <= 0) {
       this.noteOff(midi, channel);
@@ -453,52 +538,69 @@ export class WebAudioEngine implements AudioEngineAPI {
     }
 
     const key = this.voiceKey(midi, channel);
-    // Stop any previous instance of this note on the same channel
-    this.releaseVoiceImmediate(key, 0.05);
+    const token = this.nextKeyToken++;
+    this.heldKeyTokens.set(key, token);
+    const kind: "piano" | "guitar" = channel === "guitar" ? "guitar" : "piano";
 
-    if (channel === "guitar") {
-      this.ensureGuitarInstrumentLoading();
-      if (this.guitar && this.guitarLoaded) {
+    this.runWhenInstrumentReady(kind, (ctx, waitedMs) => {
+      // Drop stale delayed presses if network stalled for too long
+      if (waitedMs > 1800 && this.heldKeyTokens.get(key) !== token) return;
+
+      const stillHeld = this.heldKeyTokens.get(key) === token;
+      const autoDuration = stillHeld || this.sustainDown ? undefined : 0.45;
+
+      // Stop any previous instance of this note on the same channel
+      this.releaseVoiceImmediate(key, 0.05);
+
+      if (channel === "guitar") {
+        if (this.guitar && this.guitarLoaded) {
+          try {
+            const stopFn = this.guitar.start({
+              note: midi,
+              velocity: velocityToMidiByte(velNorm),
+              time: ctx.currentTime,
+              ...(autoDuration ? { duration: autoDuration } : {}),
+            });
+            if (!autoDuration) {
+              this.activeSmplrStops.set(key, { stop: stopFn, sustained: false });
+            }
+            return;
+          } catch {
+            // Fall through to Karplus-Strong guitar pluck
+          }
+        }
+        const voice = this.startFallbackGuitarPluck(midi, ctx.currentTime, velNorm, autoDuration);
+        if (voice && !autoDuration) {
+          this.activeSynthVoices.set(key, voice);
+        }
+        return;
+      }
+
+      const channelScale = channel === "backing" ? 0.72 : 1;
+      const scaledVel = Math.min(1, velNorm * channelScale);
+
+      if (this.piano && this.pianoLoaded) {
         try {
-          const stopFn = this.guitar.start({
+          const stopFn = this.piano.start({
             note: midi,
-            velocity: velocityToMidiByte(velNorm),
+            velocity: velocityToMidiByte(scaledVel),
             time: ctx.currentTime,
+            ...(autoDuration ? { duration: autoDuration } : {}),
           });
-          this.activeSmplrStops.set(key, { stop: stopFn, sustained: false });
+          if (!autoDuration) {
+            this.activeSmplrStops.set(key, { stop: stopFn, sustained: false });
+          }
           return;
         } catch {
-          // Fall through to Karplus-Strong guitar pluck
+          // Fallback to synth below
         }
       }
-      const voice = this.startFallbackGuitarPluck(midi, ctx.currentTime, velNorm);
-      if (voice) {
+
+      const voice = this.startFallbackSynth(midi, ctx.currentTime, scaledVel, autoDuration);
+      if (voice && !autoDuration) {
         this.activeSynthVoices.set(key, voice);
       }
-      return;
-    }
-
-    const channelScale = channel === "backing" ? 0.72 : 1;
-    const scaledVel = Math.min(1, velNorm * channelScale);
-
-    if (this.piano && this.pianoLoaded) {
-      try {
-        const stopFn = this.piano.start({
-          note: midi,
-          velocity: velocityToMidiByte(scaledVel),
-          time: ctx.currentTime,
-        });
-        this.activeSmplrStops.set(key, { stop: stopFn, sustained: false });
-        return;
-      } catch {
-        // Fallback to synth below
-      }
-    }
-
-    const voice = this.startFallbackSynth(midi, ctx.currentTime, scaledVel);
-    if (voice) {
-      this.activeSynthVoices.set(key, voice);
-    }
+    });
   }
 
   private releaseVoiceImmediate(key: string, releaseSec = 0.2): void {
@@ -520,6 +622,7 @@ export class WebAudioEngine implements AudioEngineAPI {
 
   noteOff(midi: number, channel: AudioChannel = "live"): void {
     const key = this.voiceKey(midi, channel);
+    this.heldKeyTokens.delete(key);
     if (this.sustainDown && (channel === "live" || channel === "piano")) {
       const smplrEntry = this.activeSmplrStops.get(key);
       if (smplrEntry) smplrEntry.sustained = true;
@@ -537,52 +640,52 @@ export class WebAudioEngine implements AudioEngineAPI {
     vel = 0.75,
     channel: AudioChannel = "backing"
   ): void {
-    const ctx = this.ensureContextSync();
-    if (!ctx || this.muted) return;
-
     const velNorm = normalizeVelocity(vel);
     if (velNorm <= 0) return;
 
-    const startAt = Math.max(ctx.currentTime, timeSec);
     const dur = Math.max(0.05, durationSec);
+    const kind: "piano" | "guitar" = channel === "guitar" ? "guitar" : "piano";
 
-    if (channel === "guitar") {
-      this.ensureGuitarInstrumentLoading();
-      if (this.guitar && this.guitarLoaded) {
+    this.runWhenInstrumentReady(kind, (ctx, waitedMs) => {
+      const startAt = waitedMs > 0 ? ctx.currentTime + 0.01 : Math.max(ctx.currentTime, timeSec);
+
+      if (channel === "guitar") {
+        if (this.guitar && this.guitarLoaded) {
+          try {
+            this.guitar.start({
+              note: midi,
+              velocity: velocityToMidiByte(velNorm),
+              time: startAt,
+              duration: dur,
+            });
+            return;
+          } catch {
+            // Fall through to Karplus-Strong guitar pluck
+          }
+        }
+        this.startFallbackGuitarPluck(midi, startAt, velNorm, dur);
+        return;
+      }
+
+      const channelScale = channel === "backing" ? 0.72 : 1;
+      const scaledVel = Math.min(1, velNorm * channelScale);
+
+      if (this.piano && this.pianoLoaded) {
         try {
-          this.guitar.start({
+          this.piano.start({
             note: midi,
-            velocity: velocityToMidiByte(velNorm),
+            velocity: velocityToMidiByte(scaledVel),
             time: startAt,
             duration: dur,
           });
           return;
         } catch {
-          // Fall through to Karplus-Strong guitar pluck
+          // Fall through to synth
         }
       }
-      this.startFallbackGuitarPluck(midi, startAt, velNorm, dur);
-      return;
-    }
 
-    const channelScale = channel === "backing" ? 0.72 : 1;
-    const scaledVel = Math.min(1, velNorm * channelScale);
-
-    if (this.piano && this.pianoLoaded) {
-      try {
-        this.piano.start({
-          note: midi,
-          velocity: velocityToMidiByte(scaledVel),
-          time: startAt,
-          duration: dur,
-        });
-        return;
-      } catch {
-        // Fall through to synth
-      }
-    }
-
-    this.startFallbackSynth(midi, startAt, scaledVel, dur);
+      this.startFallbackSynth(midi, startAt, scaledVel, dur);
+    });
   }
 
   playChord(
@@ -591,23 +694,23 @@ export class WebAudioEngine implements AudioEngineAPI {
     arpeggiateMs?: number,
     channel: AudioChannel = "piano"
   ): void {
-    const ctx = this.ensureContextSync();
-    if (!ctx || this.muted || midis.length === 0) return;
+    if (this.muted || midis.length === 0) return;
 
-    // Sort ascending so guitar strums naturally from lowest string to highest string
+    const kind: "piano" | "guitar" = channel === "guitar" ? "guitar" : "piano";
     const sorted = [...new Set(midis)].sort((a, b) => a - b);
-    const baseTime = ctx.currentTime + 0.02;
     const defaultStrumMs = channel === "guitar" ? 36 : 28;
     const stepSec = Math.max(0, arpeggiateMs ?? defaultStrumMs) / 1000;
     const targetChannel: AudioChannel = channel === "piano" ? "preview" : channel;
 
-    sorted.forEach((midi, idx) => {
-      // Subtle dynamic swell across a guitar strum for natural realism
-      const vel =
-        channel === "guitar"
-          ? Math.min(0.92, 0.74 + idx * 0.03)
-          : 0.78;
-      this.scheduleNote(midi, baseTime + idx * stepSec, durationSec, vel, targetChannel);
+    this.runWhenInstrumentReady(kind, (ctx) => {
+      const baseTime = ctx.currentTime + 0.02;
+      sorted.forEach((midi, idx) => {
+        const vel =
+          channel === "guitar"
+            ? Math.min(0.92, 0.74 + idx * 0.03)
+            : 0.78;
+        this.scheduleNote(midi, baseTime + idx * stepSec, durationSec, vel, targetChannel);
+      });
     });
   }
 
