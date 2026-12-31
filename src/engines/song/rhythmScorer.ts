@@ -21,22 +21,22 @@ export interface TimingWindows {
 
 export const TIMING_WINDOW_PRESETS: Record<TimingStrictness, TimingWindows> = {
   normal: {
-    perfectMs: 45,
-    greatMs: 90,
-    goodMs: 140,
+    perfectMs: 55,
+    greatMs: 105,
+    goodMs: 160,
+    latePerfectMs: 80,
+    lateGreatMs: 160,
+    lateGoodMs: 280,
+    missGraceMs: 160,
+  },
+  strict: {
+    perfectMs: 35,
+    greatMs: 75,
+    goodMs: 115,
     latePerfectMs: 60,
     lateGreatMs: 125,
     lateGoodMs: 220,
     missGraceMs: 140,
-  },
-  strict: {
-    perfectMs: 45,
-    greatMs: 90,
-    goodMs: 140,
-    latePerfectMs: 45,
-    lateGreatMs: 90,
-    lateGoodMs: 140,
-    missGraceMs: 120,
   },
 };
 

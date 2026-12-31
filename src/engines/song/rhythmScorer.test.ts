@@ -30,22 +30,22 @@ describe('RhythmScorer', () => {
     ];
     const scorer = new RhythmScorer(notes, { songTitle: 'Test Song' });
 
-    // Perfect: +20ms (within +60ms late perfect)
+    // Perfect: +20ms (within +80ms late perfect)
     const h1 = scorer.gradeNoteInput(60, 1.02);
     expect(h1.rating).toBe('perfect');
     expect(h1.deltaMs).toBe(20);
     expect(h1.combo).toBe(1);
 
-    // Great: -70ms (within -90ms early great)
-    const h2 = scorer.gradeNoteInput(64, 1.93);
+    // Great: -80ms (within -105ms early great)
+    const h2 = scorer.gradeNoteInput(64, 1.92);
     expect(h2.rating).toBe('great');
-    expect(h2.deltaMs).toBe(-70);
+    expect(h2.deltaMs).toBe(-80);
     expect(h2.combo).toBe(2);
 
-    // Good: +175ms (within +220ms widened late good)
-    const h3 = scorer.gradeNoteInput(67, 3.175);
+    // Good: +210ms (within +280ms widened late good)
+    const h3 = scorer.gradeNoteInput(67, 3.21);
     expect(h3.rating).toBe('good');
-    expect(h3.deltaMs).toBe(175);
+    expect(h3.deltaMs).toBe(210);
     expect(h3.combo).toBe(3);
 
     const snap = scorer.getSnapshot();
@@ -58,7 +58,7 @@ describe('RhythmScorer', () => {
     expect(snap.accuracyPct).toBeCloseTo(83.3, 1);
   });
 
-  it('keeps early windows strictly unchanged while widening only the late side in Normal mode', () => {
+  it('applies slightly wider early and generous late windows in Normal mode', () => {
     const notes = [
       makeNote('e1', 60, 1.0, 1),
       makeNote('e2', 62, 2.0, 1),
@@ -70,39 +70,47 @@ describe('RhythmScorer', () => {
     ];
     const scorer = new RhythmScorer(notes, { strictness: 'normal' });
 
-    // Early side stays strictly -45 / -90 / -140
-    expect(scorer.gradeNoteInput(60, 0.955).rating).toBe('perfect'); // -45ms
-    expect(scorer.gradeNoteInput(62, 1.95).rating).toBe('great'); // -50ms (would be perfect if early had widened)
-    expect(scorer.gradeNoteInput(64, 2.86).rating).toBe('good'); // -140ms
-    expect(scorer.gradeNoteInput(65, 3.85).rating).toBe('wrong'); // -150ms early -> out of window
+    // Early side: -55 / -105 / -160
+    expect(scorer.gradeNoteInput(60, 0.945).rating).toBe('perfect'); // -55ms
+    expect(scorer.gradeNoteInput(62, 1.935).rating).toBe('great'); // -65ms
+    expect(scorer.gradeNoteInput(64, 2.84).rating).toBe('good'); // -160ms
+    expect(scorer.gradeNoteInput(65, 3.83).rating).toBe('wrong'); // -170ms early -> out of window
 
-    // Late side is widened to +60 / +125 / +220
-    expect(scorer.gradeNoteInput(67, 5.055).rating).toBe('perfect'); // +55ms
-    expect(scorer.gradeNoteInput(69, 6.115).rating).toBe('great'); // +115ms
-    expect(scorer.gradeNoteInput(71, 7.21).rating).toBe('good'); // +210ms
+    // Late side: +80 / +160 / +280
+    expect(scorer.gradeNoteInput(67, 5.075).rating).toBe('perfect'); // +75ms
+    expect(scorer.gradeNoteInput(69, 6.15).rating).toBe('great'); // +150ms
+    expect(scorer.gradeNoteInput(71, 7.26).rating).toBe('good'); // +260ms
   });
 
-  it('supports Strict timing mode with symmetric ±45 / ±90 / ±140 windows', () => {
+  it('applies tighter early (-35/-75/-115) and +60/+125/+220 late windows in Strict mode', () => {
     const notes = [
-      makeNote('s1', 60, 1.0, 1),
-      makeNote('s2', 64, 2.0, 1),
+      makeNote('se1', 60, 1.0, 1),
+      makeNote('se2', 62, 2.0, 1),
+      makeNote('se3', 64, 3.0, 1),
+      makeNote('sl1', 65, 4.0, 2),
+      makeNote('sl2', 67, 5.0, 2),
+      makeNote('sl3', 69, 6.0, 2),
     ];
     const scorer = new RhythmScorer(notes, { strictness: 'strict' });
-    expect(scorer.gradeNoteInput(60, 1.055).rating).toBe('great'); // +55ms is great in strict, not perfect
-    expect(scorer.gradeNoteInput(64, 2.135).rating).toBe('good'); // +135ms is good in strict
+    expect(scorer.gradeNoteInput(60, 0.965).rating).toBe('perfect'); // -35ms
+    expect(scorer.gradeNoteInput(62, 1.96).rating).toBe('great'); // -40ms
+    expect(scorer.gradeNoteInput(64, 2.88).rating).toBe('wrong'); // -120ms early -> outside -115ms
+    expect(scorer.gradeNoteInput(65, 4.055).rating).toBe('perfect'); // +55ms
+    expect(scorer.gradeNoteInput(67, 5.12).rating).toBe('great'); // +120ms
+    expect(scorer.gradeNoteInput(69, 6.21).rating).toBe('good'); // +210ms
   });
 
   it('does not double-penalize a just-missed note as an extra WRONG NOTE', () => {
     const notes = [makeNote('n1', 60, 1.0, 1)];
     const scorer = new RhythmScorer(notes, { strictness: 'normal' });
 
-    // Sweep expires the note right past +220ms lateGoodMs
-    const missed = scorer.sweepMissedNotes(1.23);
+    // Sweep expires the note right past +280ms lateGoodMs
+    const missed = scorer.sweepMissedNotes(1.29);
     expect(missed).toHaveLength(1);
     expect(scorer.getNoteState('n1')).toBe('miss');
 
-    // Player's finger lands at +260ms (within the missGraceMs tail after +220ms)
-    const lateTap = scorer.gradeNoteInput(60, 1.26);
+    // Player's finger lands at +330ms (within the missGraceMs tail after +280ms)
+    const lateTap = scorer.gradeNoteInput(60, 1.33);
     expect(lateTap.rating).toBe('miss');
     expect(lateTap.noteId).toBe('n1');
     expect(scorer.getSnapshot().wrongNoteCount).toBe(0);

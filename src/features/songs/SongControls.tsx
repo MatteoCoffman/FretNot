@@ -208,7 +208,7 @@ export const SongControls: React.FC<SongControlsProps> = ({
             role="group"
             aria-label="Rhythm timing strictness"
             className="flex items-center rounded-xl border border-white/10 bg-[#0e0c0a] p-1"
-            title="Normal widens only late windows (-140ms early / +220ms late). Strict uses symmetric ±140ms windows."
+            title="Normal: -160ms early / +280ms late. Strict: -115ms early / +220ms late."
           >
             <button
               type="button"
