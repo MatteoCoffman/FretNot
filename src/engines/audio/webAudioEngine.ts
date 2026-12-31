@@ -4,10 +4,21 @@ import type { AudioChannel, AudioEngineAPI } from "./types";
 
 function getSmplrStorage(): CacheStorage | undefined {
   if (typeof window !== "undefined" && "caches" in window) {
-    return new CacheStorage("fretnot-smplr-v1");
+    return new CacheStorage("fretnot-smplr-v2");
   }
   return undefined;
 }
+
+// 24 evenly-spaced concert grand samples across all 88 keys on the rich MF layer.
+// Loads ~12x faster than the default ~300-file 5-layer bundle (critical for instant mobile playback)
+// while smplr smoothly pitch-shifts intermediate semitones and gainOffset preserves full dynamics.
+const LEAN_PIANO_NOTES_TO_LOAD = {
+  notes: [
+    27, 31, 35, 38, 41, 45, 48, 52, 55, 59, 62, 65,
+    69, 72, 76, 79, 83, 86, 90, 93, 96, 100, 103, 107,
+  ],
+  velocityRange: [85, 100] as [number, number],
+};
 
 interface SynthVoice {
   stop: (releaseSec?: number) => void;
@@ -162,6 +173,7 @@ export class WebAudioEngine implements AudioEngineAPI {
       const piano = new SplendidGrandPiano(this.ctx, {
         destination: this.masterGain,
         decayTime: 0.5,
+        notesToLoad: LEAN_PIANO_NOTES_TO_LOAD,
         ...(storage ? { storage } : {}),
       });
       this.piano = piano;
@@ -169,11 +181,14 @@ export class WebAudioEngine implements AudioEngineAPI {
         .then(() => {
           this.pianoLoaded = true;
           this.pianoLoading = false;
+          // Stagger guitar preload after piano finishes so mobile isn't decoding both at once
+          this.ensureGuitarInstrumentLoading();
         })
         .catch(() => {
           this.pianoLoaded = false;
           this.pianoLoading = false;
           this.pianoLoadFailed = true;
+          this.ensureGuitarInstrumentLoading();
         });
     } catch {
       this.pianoLoading = false;
@@ -221,7 +236,6 @@ export class WebAudioEngine implements AudioEngineAPI {
     if (!ctx) return;
 
     this.ensurePianoInstrumentLoading();
-    this.ensureGuitarInstrumentLoading();
 
     const state = ctx.state as string;
     if (state === "suspended" || state === "interrupted") {
@@ -265,6 +279,9 @@ export class WebAudioEngine implements AudioEngineAPI {
     fn: (ctx: AudioContext, waitedMs: number) => void
   ): void {
     this.unlockSync();
+    if (kind === "guitar") {
+      this.ensureGuitarInstrumentLoading();
+    }
     const ctx = this.ctx;
     if (!ctx || this.muted) return;
 
@@ -330,8 +347,8 @@ export class WebAudioEngine implements AudioEngineAPI {
   preload(): void {
     const ctx = this.ensureAudioContext();
     if (!ctx) return;
+    // Load lean piano first (~24 files) for instant first-tap readiness; guitar staggers right after
     this.ensurePianoInstrumentLoading();
-    this.ensureGuitarInstrumentLoading();
   }
 
   async init(): Promise<void> {
@@ -339,7 +356,6 @@ export class WebAudioEngine implements AudioEngineAPI {
     if (!ctx) return;
 
     this.ensurePianoInstrumentLoading();
-    this.ensureGuitarInstrumentLoading();
 
     if (ctx.state === "suspended") {
       try {
@@ -588,12 +604,9 @@ export class WebAudioEngine implements AudioEngineAPI {
     this.heldKeyTokens.set(key, token);
     const kind: "piano" | "guitar" = channel === "guitar" ? "guitar" : "piano";
 
-    this.runWhenInstrumentReady(kind, (ctx, waitedMs) => {
-      // Drop stale delayed presses if network stalled for too long
-      if (waitedMs > 1800 && this.heldKeyTokens.get(key) !== token) return;
-
+    this.runWhenInstrumentReady(kind, (ctx) => {
       const stillHeld = this.heldKeyTokens.get(key) === token;
-      const autoDuration = stillHeld || this.sustainDown ? undefined : 0.45;
+      const autoDuration = stillHeld || this.sustainDown ? undefined : 0.48;
 
       // Stop any previous instance of this note on the same channel
       this.releaseVoiceImmediate(key, 0.05);
@@ -629,7 +642,8 @@ export class WebAudioEngine implements AudioEngineAPI {
         try {
           const stopFn = this.piano.start({
             note: midi,
-            velocity: velocityToMidiByte(scaledVel),
+            velocity: 92, // Targets loaded MF concert grand layer cleanly
+            gainOffset: Math.max(0.22, scaledVel * 1.12),
             time: ctx.currentTime,
             ...(autoDuration ? { duration: autoDuration } : {}),
           });
@@ -720,7 +734,8 @@ export class WebAudioEngine implements AudioEngineAPI {
         try {
           this.piano.start({
             note: midi,
-            velocity: velocityToMidiByte(scaledVel),
+            velocity: 92, // Targets loaded MF concert grand layer cleanly
+            gainOffset: Math.max(0.22, scaledVel * 1.12),
             time: startAt,
             duration: dur,
           });
