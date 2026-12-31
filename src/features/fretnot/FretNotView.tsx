@@ -24,7 +24,7 @@ import {
   VOICING_KEYS,
   VOICING_STYLE_PACKS,
   getScaleModeMeta,
-  getVoicingPresetsForKey,
+  getVoicingPaletteForKey,
   type StudioScaleMode,
   type VoicingKey,
   type VoicingPreset,
@@ -109,8 +109,8 @@ export function FretNotView() {
   const voicingStylePack = useAppStore((s) => s.voicingStylePack);
   const setVoicingStylePack = useAppStore((s) => s.setVoicingStylePack);
 
-  const voicingPresets = useMemo(
-    () => getVoicingPresetsForKey(studioKey, voicingStylePack, studioScale),
+  const voicingPalette = useMemo(
+    () => getVoicingPaletteForKey(studioKey, voicingStylePack, studioScale),
     [studioKey, voicingStylePack, studioScale]
   );
 
@@ -799,26 +799,66 @@ export function FretNotView() {
             </div>
           </div>
         </div>
-        <div className="fn-presets-grid">
-          {voicingPresets.map((preset) => {
-            const isActive =
-              voicingAnchor?.symbol.toLowerCase() === preset.symbol.toLowerCase();
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                className={`fn-preset-btn${isActive ? " active" : ""}`}
-                aria-pressed={isActive}
-                onClick={() => handleSelectPreset(preset)}
-              >
-                <span className="fn-preset-top">
-                  <span className="fn-preset-label">{preset.label}</span>
-                  <span className="fn-preset-roman">{preset.roman}</span>
-                </span>
-                <span className="fn-preset-vibe">{preset.vibe}</span>
-              </button>
-            );
-          })}
+        <div className="fn-presets-section">
+          <div className="fn-presets-subhead">
+            <span className="fn-presets-sublabel">
+              Diatonic Scale Degrees (1–{voicingPalette.diatonic.length})
+            </span>
+            <span className="fn-presets-subhint">In-scale harmony ordered left to right</span>
+          </div>
+          <div className="fn-presets-grid fn-presets-grid--diatonic">
+            {voicingPalette.diatonic.map((preset) => {
+              const isActive =
+                voicingAnchor?.symbol.toLowerCase() === preset.symbol.toLowerCase();
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className={`fn-preset-btn${isActive ? " active" : ""}`}
+                  aria-pressed={isActive}
+                  onClick={() => handleSelectPreset(preset)}
+                >
+                  <span className="fn-preset-top">
+                    <span className="fn-preset-label">{preset.label}</span>
+                    <span className="fn-preset-roman">{preset.roman}</span>
+                  </span>
+                  <span className="fn-preset-vibe">{preset.vibe}</span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="fn-presets-section fn-presets-section--color">
+          <div className="fn-presets-subhead">
+            <span className="fn-presets-sublabel fn-presets-sublabel--color">
+              Color &amp; Borrowed Chords
+            </span>
+            <span className="fn-presets-subhint">
+              Passing, secondary dominants &amp; modal interchange
+            </span>
+          </div>
+          <div className="fn-presets-grid fn-presets-grid--color">
+            {voicingPalette.color.map((preset) => {
+              const isActive =
+                voicingAnchor?.symbol.toLowerCase() === preset.symbol.toLowerCase();
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className={`fn-preset-btn fn-preset-btn--color${isActive ? " active" : ""}`}
+                  aria-pressed={isActive}
+                  onClick={() => handleSelectPreset(preset)}
+                >
+                  <span className="fn-preset-top">
+                    <span className="fn-preset-label">{preset.label}</span>
+                    <span className="fn-preset-roman fn-preset-roman--color">{preset.roman}</span>
+                  </span>
+                  <span className="fn-preset-vibe">{preset.vibe}</span>
+                </button>
+              );
+            })}
+          </div>
         </div>
       </section>
 

@@ -17,7 +17,7 @@ import {
   VOICING_KEYS,
   VOICING_STYLE_PACKS,
   getScaleModeMeta,
-  getVoicingPresetsForKey,
+  getVoicingPaletteForKey,
   type StudioScaleMode,
   type VoicingKey,
   type VoicingPreset,
@@ -95,10 +95,17 @@ export function PianoStudioView() {
     }
   }, [activeMidiNumbers, previewMidis.length]);
 
-  const voicingPresets = useMemo(
-    () => getVoicingPresetsForKey(studioKey, voicingStylePack, studioScale),
+  const voicingPalette = useMemo(
+    () => getVoicingPaletteForKey(studioKey, voicingStylePack, studioScale),
     [studioKey, voicingStylePack, studioScale]
   );
+
+  const diatonicGridCols =
+    voicingPalette.diatonic.length === 5
+      ? "lg:grid-cols-5"
+      : voicingPalette.diatonic.length === 6
+        ? "lg:grid-cols-6"
+        : "lg:grid-cols-7";
 
   const activeScaleMeta = useMemo(
     () => getScaleModeMeta(studioScale),
@@ -590,42 +597,102 @@ export function PianoStudioView() {
           </div>
         </div>
 
-        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-8">
-          {voicingPresets.map((preset) => {
-            const isActive =
-              activePresetId === preset.id && previewMidis.length > 0;
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                aria-pressed={isActive}
-                onClick={() => void handlePlayPreset(preset)}
-                className={`group flex flex-col items-start rounded-xl border p-3 text-left transition cursor-pointer ${
-                  isActive
-                    ? "border-[var(--brass)]/75 bg-[var(--brass)]/15 shadow-[0_0_16px_rgba(232,194,122,0.16)]"
-                    : "border-[var(--line)] bg-[var(--ink-soft)] hover:border-[var(--brass)]/60 hover:bg-[var(--panel-raised)]"
-                }`}
-              >
-                <div className="flex w-full items-center justify-between gap-1.5">
-                  <span
-                    className={`font-display text-base font-semibold leading-tight ${
-                      isActive
-                        ? "text-[var(--ember)]"
-                        : "text-[var(--ivory)] group-hover:text-[var(--ember)]"
-                    }`}
-                  >
-                    {preset.label}
+        {/* Row 1: Strictly ordered Diatonic Scale Degrees */}
+        <div>
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--brass)]">
+              Diatonic Scale Degrees (1–{voicingPalette.diatonic.length})
+            </span>
+            <span className="hidden sm:inline text-[11px] text-[var(--ivory-muted)]/75">
+              In-scale harmony ordered left to right
+            </span>
+          </div>
+          <div className={`grid grid-cols-2 gap-2.5 sm:grid-cols-4 ${diatonicGridCols}`}>
+            {voicingPalette.diatonic.map((preset) => {
+              const isActive =
+                activePresetId === preset.id && previewMidis.length > 0;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  aria-pressed={isActive}
+                  onClick={() => void handlePlayPreset(preset)}
+                  className={`group flex flex-col items-start rounded-xl border p-3 text-left transition cursor-pointer ${
+                    isActive
+                      ? "border-[var(--brass)]/75 bg-[var(--brass)]/15 shadow-[0_0_16px_rgba(232,194,122,0.16)]"
+                      : "border-[var(--line)] bg-[var(--ink-soft)] hover:border-[var(--brass)]/60 hover:bg-[var(--panel-raised)]"
+                  }`}
+                >
+                  <div className="flex w-full items-center justify-between gap-1.5">
+                    <span
+                      className={`font-display text-base font-semibold leading-tight ${
+                        isActive
+                          ? "text-[var(--ember)]"
+                          : "text-[var(--ivory)] group-hover:text-[var(--ember)]"
+                      }`}
+                    >
+                      {preset.label}
+                    </span>
+                    <span className="shrink-0 rounded-md border border-[var(--brass)]/35 bg-[var(--brass)]/10 px-1.5 py-0.5 font-mono-tech text-[10px] font-semibold leading-none text-[var(--brass)]">
+                      {preset.roman}
+                    </span>
+                  </div>
+                  <span className="mt-1 text-[11px] text-[var(--ivory-muted)]">
+                    {preset.vibe}
                   </span>
-                  <span className="shrink-0 rounded-md border border-[var(--brass)]/35 bg-[var(--brass)]/10 px-1.5 py-0.5 font-mono-tech text-[10px] font-semibold leading-none text-[var(--brass)]">
-                    {preset.roman}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Row 2: Genre Color, Borrowed & Passing Chords */}
+        <div className="mt-3.5 border-t border-[var(--line)] pt-3">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--ember)]">
+              Color &amp; Borrowed Chords
+            </span>
+            <span className="hidden sm:inline text-[11px] text-[var(--ivory-muted)]/75">
+              Passing, secondary dominants &amp; modal interchange
+            </span>
+          </div>
+          <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+            {voicingPalette.color.map((preset) => {
+              const isActive =
+                activePresetId === preset.id && previewMidis.length > 0;
+              return (
+                <button
+                  key={preset.id}
+                  type="button"
+                  aria-pressed={isActive}
+                  onClick={() => void handlePlayPreset(preset)}
+                  className={`group flex flex-col items-start rounded-xl border p-2.5 text-left transition cursor-pointer ${
+                    isActive
+                      ? "border-[var(--ember)]/80 bg-[var(--ember)]/15 shadow-[0_0_16px_rgba(240,185,112,0.18)]"
+                      : "border-[var(--brass)]/25 bg-[var(--ink-soft)]/80 hover:border-[var(--ember)]/60 hover:bg-[var(--panel-raised)]"
+                  }`}
+                >
+                  <div className="flex w-full items-center justify-between gap-1.5">
+                    <span
+                      className={`font-display text-sm font-semibold leading-tight ${
+                        isActive
+                          ? "text-[var(--ember)]"
+                          : "text-[var(--ivory)] group-hover:text-[var(--ember)]"
+                      }`}
+                    >
+                      {preset.label}
+                    </span>
+                    <span className="shrink-0 rounded-md border border-[var(--ember)]/40 bg-[var(--ember)]/10 px-1.5 py-0.5 font-mono-tech text-[10px] font-semibold leading-none text-[var(--ember)]">
+                      {preset.roman}
+                    </span>
+                  </div>
+                  <span className="mt-1 text-[11px] text-[var(--ivory-muted)]">
+                    {preset.vibe}
                   </span>
-                </div>
-                <span className="mt-1 text-[11px] text-[var(--ivory-muted)]">
-                  {preset.vibe}
-                </span>
-              </button>
-            );
-          })}
+                </button>
+              );
+            })}
+          </div>
         </div>
       </section>
     </div>

@@ -132,15 +132,16 @@ describe("fretnotTheory", () => {
   });
 
   it(
-    "maps every mode and style pack voicing across keys to playable guitar voicings",
+    "maps every mode and style pack voicing across all 12 keys to playable guitar voicings",
     () => {
-      // Sample representative flat, sharp, and natural keys across all 8 modes × 4 packs (1,024 chords)
-      const sampleKeys: (typeof VOICING_KEYS)[number][] = ["C", "D", "F", "G"];
+      const checkedSymbols = new Set<string>();
       for (const mode of STUDIO_SCALE_MODES) {
         for (const pack of VOICING_STYLE_PACKS) {
-          for (const key of sampleKeys) {
+          for (const key of VOICING_KEYS) {
             const presets = getVoicingPresetsForKey(key, pack.id, mode.id);
             for (const preset of presets) {
+              if (checkedSymbols.has(preset.symbol)) continue;
+              checkedSymbols.add(preset.symbol);
               const notes = getChordNotesFromSymbol(preset.symbol);
               expect(
                 notes.length,
@@ -157,6 +158,7 @@ describe("fretnotTheory", () => {
           }
         }
       }
+      expect(checkedSymbols.size).toBeGreaterThan(150);
     },
     30000
   );
