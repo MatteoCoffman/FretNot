@@ -35,5 +35,6 @@ export interface AudioEngineAPI {
   startMetronome(bpm: number): void;
   stopMetronome(): void;
   isMetronomeRunning(): boolean;
+  stopChannel(channel: AudioChannel): void;
   stopAll(): void;
 }

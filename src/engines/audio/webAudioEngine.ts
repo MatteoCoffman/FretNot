@@ -133,6 +133,9 @@ export class WebAudioEngine implements AudioEngineAPI {
   // Active voices keyed by `${channel}:${midi}`
   private activeSynthVoices = new Map<string, SynthVoice>();
   private activeSmplrStops = new Map<string, { stop: SmplrStopFn; sustained: boolean }>();
+  // Scheduled one-shot voices (e.g. chord previews / guitar strums) grouped by channel
+  private scheduledVoicesByChannel = new Map<AudioChannel, Set<() => void>>();
+  private channelGeneration = new Map<AudioChannel, number>();
   // Tracks active noteOn tokens so async first-note startup never gets stuck if key released early
   private heldKeyTokens = new Map<string, number>();
   private nextKeyToken = 1;
@@ -513,7 +516,6 @@ export class WebAudioEngine implements AudioEngineAPI {
       oscFundamental.stop(endAt);
       oscHarmonic.stop(endAt);
       oscWarmth.stop(endAt);
-      stopped = true;
     }
 
     return { stop, sustained: false };
@@ -586,7 +588,6 @@ export class WebAudioEngine implements AudioEngineAPI {
       env.gain.setValueAtTime(peakGain, releaseStart);
       env.gain.exponentialRampToValueAtTime(0.0001, releaseStart + releaseDur);
       source.stop(releaseStart + releaseDur + 0.03);
-      stopped = true;
     }
 
     return { stop, sustained: false };
@@ -693,6 +694,30 @@ export class WebAudioEngine implements AudioEngineAPI {
     this.releaseVoiceImmediate(key, channel === "guitar" ? 0.14 : 0.22);
   }
 
+  private trackScheduledStop(
+    channel: AudioChannel,
+    stopFn: () => void,
+    ttlMs: number
+  ): void {
+    let bucket = this.scheduledVoicesByChannel.get(channel);
+    if (!bucket) {
+      bucket = new Set();
+      this.scheduledVoicesByChannel.set(channel, bucket);
+    }
+    const wrapped = () => {
+      bucket?.delete(wrapped);
+      try {
+        stopFn();
+      } catch {
+        // ignore
+      }
+    };
+    bucket.add(wrapped);
+    setTimeout(() => {
+      bucket?.delete(wrapped);
+    }, Math.max(200, ttlMs));
+  }
+
   scheduleNote(
     midi: number,
     timeSec: number,
@@ -705,25 +730,33 @@ export class WebAudioEngine implements AudioEngineAPI {
 
     const dur = Math.max(0.05, durationSec);
     const kind: "piano" | "guitar" = channel === "guitar" ? "guitar" : "piano";
+    const expectedGen = this.channelGeneration.get(channel) ?? 0;
 
     this.runWhenInstrumentReady(kind, (ctx, waitedMs) => {
+      if ((this.channelGeneration.get(channel) ?? 0) !== expectedGen) return;
+
       const startAt = waitedMs > 0 ? ctx.currentTime + 0.01 : Math.max(ctx.currentTime, timeSec);
+      const ttlMs = (Math.max(0, startAt - ctx.currentTime) + dur + 1.0) * 1000;
 
       if (channel === "guitar") {
         if (this.guitar && this.guitarLoaded) {
           try {
-            this.guitar.start({
+            const stopFn = this.guitar.start({
               note: midi,
               velocity: velocityToMidiByte(velNorm),
               time: startAt,
               duration: dur,
             });
+            this.trackScheduledStop(channel, stopFn, ttlMs);
             return;
           } catch {
             // Fall through to Karplus-Strong guitar pluck
           }
         }
-        this.startFallbackGuitarPluck(midi, startAt, velNorm, dur);
+        const voice = this.startFallbackGuitarPluck(midi, startAt, velNorm, dur);
+        if (voice) {
+          this.trackScheduledStop(channel, () => voice.stop(0.1), ttlMs);
+        }
         return;
       }
 
@@ -732,20 +765,24 @@ export class WebAudioEngine implements AudioEngineAPI {
 
       if (this.piano && this.pianoLoaded) {
         try {
-          this.piano.start({
+          const stopFn = this.piano.start({
             note: midi,
             velocity: 92, // Targets loaded MF concert grand layer cleanly
             gainOffset: Math.max(0.22, scaledVel * 1.12),
             time: startAt,
             duration: dur,
           });
+          this.trackScheduledStop(channel, stopFn, ttlMs);
           return;
         } catch {
           // Fall through to synth
         }
       }
 
-      this.startFallbackSynth(midi, startAt, scaledVel, dur);
+      const voice = this.startFallbackSynth(midi, startAt, scaledVel, dur);
+      if (voice) {
+        this.trackScheduledStop(channel, () => voice.stop(0.12), ttlMs);
+      }
     });
   }
 
@@ -762,8 +799,10 @@ export class WebAudioEngine implements AudioEngineAPI {
     const defaultStrumMs = channel === "guitar" ? 36 : 28;
     const stepSec = Math.max(0, arpeggiateMs ?? defaultStrumMs) / 1000;
     const targetChannel: AudioChannel = channel === "piano" ? "preview" : channel;
+    const expectedGen = this.channelGeneration.get(targetChannel) ?? 0;
 
     this.runWhenInstrumentReady(kind, (ctx) => {
+      if ((this.channelGeneration.get(targetChannel) ?? 0) !== expectedGen) return;
       const baseTime = ctx.currentTime + 0.02;
       sorted.forEach((midi, idx) => {
         const vel =
@@ -773,6 +812,31 @@ export class WebAudioEngine implements AudioEngineAPI {
         this.scheduleNote(midi, baseTime + idx * stepSec, durationSec, vel, targetChannel);
       });
     });
+  }
+
+  stopChannel(channel: AudioChannel): void {
+    // Bump generation so any in-flight async/arpeggiated notes for this channel cancel cleanly
+    this.channelGeneration.set(channel, (this.channelGeneration.get(channel) ?? 0) + 1);
+
+    const bucket = this.scheduledVoicesByChannel.get(channel);
+    if (bucket) {
+      for (const stopFn of Array.from(bucket)) {
+        stopFn();
+      }
+      bucket.clear();
+    }
+
+    const prefix = `${channel}:`;
+    for (const key of Array.from(this.activeSmplrStops.keys())) {
+      if (key.startsWith(prefix)) {
+        this.releaseVoiceImmediate(key, 0.12);
+      }
+    }
+    for (const key of Array.from(this.activeSynthVoices.keys())) {
+      if (key.startsWith(prefix)) {
+        this.releaseVoiceImmediate(key, 0.12);
+      }
+    }
   }
 
   setSustain(down: boolean): void {
@@ -873,6 +937,9 @@ export class WebAudioEngine implements AudioEngineAPI {
   }
 
   stopAll(): void {
+    for (const ch of Array.from(this.scheduledVoicesByChannel.keys())) {
+      this.stopChannel(ch);
+    }
     for (const key of Array.from(this.activeSmplrStops.keys())) {
       this.releaseVoiceImmediate(key, 0.06);
     }

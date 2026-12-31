@@ -137,6 +137,7 @@ export function PianoStudioView() {
 
   const handlePlayPreset = async (preset: ChordPreset) => {
     await audioEngine.init();
+    audioEngine.stopChannel("preview");
     setPreviewMidis(preset.midis);
     audioEngine.playChord(preset.midis, 1.8, 30);
     setSelectedChordSymbol(preset.symbol);
@@ -173,6 +174,7 @@ export function PianoStudioView() {
   const handleHearCurrent = async () => {
     if (effectiveMidis.length === 0) return;
     await audioEngine.init();
+    audioEngine.stopChannel("preview");
     audioEngine.playChord(effectiveMidis, 1.6, 28);
   };
 

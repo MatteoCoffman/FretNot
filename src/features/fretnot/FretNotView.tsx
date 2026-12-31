@@ -104,6 +104,7 @@ export function FretNotView() {
         if (!audioEngine.isReady()) {
           await audioEngine.init();
         }
+        audioEngine.stopChannel("guitar");
         audioEngine.playChord(midis, durationSec, arpeggiateMs, "guitar");
       } catch {
         // Ignore audio errors in environments without Web Audio user gesture
