@@ -4,6 +4,11 @@ import {
   isPlayableLayout,
 } from "../../engines/theory/voicing";
 import {
+  VOICING_KEYS,
+  VOICING_STYLE_PACKS,
+  getVoicingPresetsForKey,
+} from "../../engines/theory/voicingPresets";
+import {
   CHORD_QUALITIES,
   FRETNOT_VOICING_PRESETS,
   detectFretboardChords,
@@ -124,4 +129,30 @@ describe("fretnotTheory", () => {
       expect(isPlayableLayout(voicings[0].layout)).toBe(true);
     }
   });
+
+  it(
+    "maps every style pack voicing across all 12 keys to playable guitar voicings",
+    () => {
+      for (const pack of VOICING_STYLE_PACKS) {
+        for (const key of VOICING_KEYS) {
+          const presets = getVoicingPresetsForKey(key, pack.id);
+          for (const preset of presets) {
+            const notes = getChordNotesFromSymbol(preset.symbol);
+            expect(
+              notes.length,
+              `notes for ${pack.id} ${key} ${preset.symbol}`
+            ).toBeGreaterThanOrEqual(3);
+            const voicings = findPlayableVoicingsWithMeta(notes, {
+              chordSymbol: preset.symbol,
+            });
+            expect(
+              voicings.length,
+              `playable guitar voicings for ${pack.id} ${key} ${preset.symbol}`
+            ).toBeGreaterThan(0);
+          }
+        }
+      }
+    },
+    20000
+  );
 });

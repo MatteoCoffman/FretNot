@@ -19,6 +19,13 @@ import {
   normalizeNote,
   pitchClass,
 } from "../../engines/theory/voicing";
+import {
+  VOICING_KEYS,
+  VOICING_STYLE_PACKS,
+  getVoicingPresetsForKey,
+  type VoicingKey,
+  type VoicingPreset,
+} from "../../engines/theory/voicingPresets";
 import { useAppStore } from "../../store/useAppStore";
 import { useLiveMidiStore } from "../../store/useLiveMidiStore";
 import { ChordBuilderControls } from "./ChordBuilderControls";
@@ -34,8 +41,6 @@ import {
 import {
   CHORD_QUALITIES,
   ChordQuality,
-  FRETNOT_VOICING_PRESETS,
-  FretNotVoicingPreset,
   STRINGS,
   STRING_BASE_MIDI,
   SavedProgressionChord,
@@ -94,6 +99,15 @@ export function FretNotView() {
   const activeMidiNumbers = useLiveMidiStore((s) => s.activeMidiNumbers);
   const selectedChordSymbol = useAppStore((s) => s.selectedChordSymbol);
   const setSelectedChordSymbol = useAppStore((s) => s.setSelectedChordSymbol);
+  const studioKey = useAppStore((s) => s.studioKey);
+  const setStudioKey = useAppStore((s) => s.setStudioKey);
+  const voicingStylePack = useAppStore((s) => s.voicingStylePack);
+  const setVoicingStylePack = useAppStore((s) => s.setVoicingStylePack);
+
+  const voicingPresets = useMemo(
+    () => getVoicingPresetsForKey(studioKey, voicingStylePack),
+    [studioKey, voicingStylePack]
+  );
 
   const hasAiKey = import.meta.env.VITE_AI_DISABLED !== "true";
 
@@ -362,7 +376,7 @@ export function FretNotView() {
     void playGuitarChordSafely(selectedMidiNotes, 1.6, 38);
   };
 
-  const handleSelectPreset = (preset: FretNotVoicingPreset) => {
+  const handleSelectPreset = (preset: VoicingPreset) => {
     stopProgressionPlayback();
     plotChordBySymbol(preset.symbol, true);
   };
@@ -713,27 +727,69 @@ export function FretNotView() {
       {/* Instant Voicing Presets */}
       <section className="fn-presets-card" aria-label="Instant Voicing Presets">
         <div className="fn-presets-header">
-          <h3 className="fn-presets-title">
-            <Sparkles size={16} style={{ color: "var(--fn-brass)" }} />
-            Instant Voicing Presets
-          </h3>
-          <span className="fn-presets-hint">
-            Click any preset to load a playable guitar voicing, inspect chord-tone roles, and strum
-          </span>
+          <div className="fn-presets-title-group">
+            <h3 className="fn-presets-title">
+              <Sparkles size={16} style={{ color: "var(--fn-brass)" }} />
+              Instant Voicing Presets
+            </h3>
+            <span className="fn-presets-hint">Key of {studioKey}</span>
+          </div>
+
+          <div className="fn-presets-controls">
+            <label className="fn-presets-key-label">
+              <span>Key</span>
+              <select
+                aria-label="Guitar voicing presets key"
+                className="fn-presets-key-select"
+                value={studioKey}
+                onChange={(e) => setStudioKey(e.target.value as VoicingKey)}
+              >
+                {VOICING_KEYS.map((k) => (
+                  <option key={k} value={k}>
+                    {k}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <div
+              className="fn-presets-pack-group"
+              role="group"
+              aria-label="Guitar voicing style pack"
+            >
+              {VOICING_STYLE_PACKS.map((pack) => {
+                const active = voicingStylePack === pack.id;
+                return (
+                  <button
+                    key={pack.id}
+                    type="button"
+                    aria-pressed={active}
+                    className={`fn-presets-pack-btn${active ? " active" : ""}`}
+                    onClick={() => setVoicingStylePack(pack.id)}
+                  >
+                    {pack.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
         <div className="fn-presets-grid">
-          {FRETNOT_VOICING_PRESETS.map((preset) => {
+          {voicingPresets.map((preset) => {
             const isActive =
               voicingAnchor?.symbol.toLowerCase() === preset.symbol.toLowerCase();
             return (
               <button
-                key={preset.symbol}
+                key={preset.id}
                 type="button"
                 className={`fn-preset-btn${isActive ? " active" : ""}`}
                 aria-pressed={isActive}
                 onClick={() => handleSelectPreset(preset)}
               >
-                <span className="fn-preset-label">{preset.label}</span>
+                <span className="fn-preset-top">
+                  <span className="fn-preset-label">{preset.label}</span>
+                  <span className="fn-preset-roman">{preset.roman}</span>
+                </span>
                 <span className="fn-preset-vibe">{preset.vibe}</span>
               </button>
             );

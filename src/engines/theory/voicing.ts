@@ -52,10 +52,16 @@ export type PickVoicingOptions = {
 export const emptySelection = () => Array(STRING_COUNT).fill(-1);
 
 export const normalizeNote = (note: string) => {
-  const normalized = note.replace("♯", "#").replace("♭", "b");
+  const normalized = note.replace(/♯/g, "#").replace(/♭/g, "b");
+  if (!/\d/.test(normalized)) {
+    const chroma = Note.chroma(normalized);
+    if (typeof chroma === "number") {
+      return NOTE_SEQUENCE[chroma];
+    }
+  }
   if (normalized.includes("b")) {
     const enharmonic = Note.enharmonic(normalized);
-    return enharmonic.replace("♯", "#");
+    return enharmonic.replace(/♯/g, "#");
   }
   return normalized;
 };

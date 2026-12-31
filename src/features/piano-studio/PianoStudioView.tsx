@@ -12,28 +12,16 @@ import {
   type ChordToneRole,
 } from "../../engines/theory/chordToneRoles";
 import { pitchClass } from "../../engines/theory/voicing";
+import {
+  VOICING_KEYS,
+  VOICING_STYLE_PACKS,
+  getVoicingPresetsForKey,
+  type VoicingKey,
+  type VoicingPreset,
+} from "../../engines/theory/voicingPresets";
 import { ChordReadout } from "../../components/ChordReadout";
 import { PianoKeyboard } from "../../components/PianoKeyboard";
 
-interface ChordPreset {
-  label: string;
-  symbol: string;
-  midis: number[];
-  vibe: string;
-}
-
-const CHORD_PRESETS: ChordPreset[] = [
-  { label: "Cmaj7", symbol: "Cmaj7", midis: [48, 55, 59, 64], vibe: "Warm Tonic" },
-  { label: "Dm9", symbol: "Dm9", midis: [50, 53, 57, 60, 64], vibe: "Jazz ii" },
-  { label: "G13", symbol: "G13", midis: [43, 53, 59, 64, 69], vibe: "Dominant V" },
-  { label: "Am11", symbol: "Am11", midis: [45, 52, 55, 60, 62], vibe: "Lush Minor" },
-  { label: "C#dim7", symbol: "C#dim7", midis: [49, 52, 55, 58], vibe: "Passing Dim" },
-  { label: "Fmaj7#11", symbol: "Fmaj7#11", midis: [53, 57, 60, 64, 71], vibe: "Lydian" },
-  { label: "Bb9sus4", symbol: "Bb9sus4", midis: [46, 53, 56, 60, 63], vibe: "Soul / Gospel" },
-  { label: "E7#9", symbol: "E7#9", midis: [40, 50, 56, 60, 67], vibe: "Altered V" },
-];
-
-const SCALE_ROOTS = ["C", "C#", "D", "Eb", "E", "F", "F#", "G", "Ab", "A", "Bb", "B"];
 const SCALE_TYPES = [
   { id: "none", label: "No Scale Overlay" },
   { id: "major", label: "Major (Ionian)" },
@@ -74,9 +62,13 @@ export function PianoStudioView() {
   const setKeyboardRange = useAppStore((s) => s.setKeyboardRange);
   const setSelectedChordSymbol = useAppStore((s) => s.setSelectedChordSymbol);
   const setActiveTab = useAppStore((s) => s.setActiveTab);
+  const studioKey = useAppStore((s) => s.studioKey);
+  const setStudioKey = useAppStore((s) => s.setStudioKey);
+  const voicingStylePack = useAppStore((s) => s.voicingStylePack);
+  const setVoicingStylePack = useAppStore((s) => s.setVoicingStylePack);
 
   const [previewMidis, setPreviewMidis] = useState<number[]>([]);
-  const [scaleRoot, setScaleRoot] = useState<string>("C");
+  const [activePresetId, setActivePresetId] = useState<string | null>(null);
   const [scaleType, setScaleType] = useState<string>("none");
   const [showQwertyHints, setShowQwertyHints] = useState<boolean>(true);
   const [qwertyOctave, setQwertyOctave] = useState<number>(() =>
@@ -106,8 +98,14 @@ export function PianoStudioView() {
   useEffect(() => {
     if (activeMidiNumbers.length > 0 && previewMidis.length > 0) {
       setPreviewMidis([]);
+      setActivePresetId(null);
     }
   }, [activeMidiNumbers, previewMidis.length]);
+
+  const voicingPresets = useMemo(
+    () => getVoicingPresetsForKey(studioKey, voicingStylePack),
+    [studioKey, voicingStylePack]
+  );
 
   const effectiveMidis =
     activeMidiNumbers.length > 0 ? activeMidiNumbers : previewMidis;
@@ -126,19 +124,20 @@ export function PianoStudioView() {
 
   const scalePitchClasses = useMemo(() => {
     if (scaleType === "none") return undefined;
-    const scale = Scale.get(`${scaleRoot} ${scaleType}`);
+    const scale = Scale.get(`${studioKey} ${scaleType}`);
     const pcs = new Set<number>();
     for (const note of scale.notes) {
       const pc = pitchClass(note);
       if (pc !== null) pcs.add(pc);
     }
     return pcs;
-  }, [scaleRoot, scaleType]);
+  }, [studioKey, scaleType]);
 
-  const handlePlayPreset = async (preset: ChordPreset) => {
+  const handlePlayPreset = async (preset: VoicingPreset) => {
     await audioEngine.init();
     audioEngine.stopChannel("preview");
     setPreviewMidis(preset.midis);
+    setActivePresetId(preset.id);
     audioEngine.playChord(preset.midis, 1.8, 30);
     setSelectedChordSymbol(preset.symbol);
   };
@@ -146,11 +145,11 @@ export function PianoStudioView() {
   const handlePlayScale = async () => {
     if (scaleType === "none") return;
     await audioEngine.init();
-    const scale = Scale.get(`${scaleRoot} ${scaleType}`);
-    const baseMidi = Note.midi(`${scaleRoot}4`) ?? 60;
+    const scale = Scale.get(`${studioKey} ${scaleType}`);
+    const baseMidi = Note.midi(`${studioKey}4`) ?? 60;
     const midis: number[] = [];
     let prev = baseMidi - 1;
-    for (const n of [...scale.notes, scaleRoot]) {
+    for (const n of [...scale.notes, studioKey]) {
       const pc = pitchClass(n);
       if (pc === null) continue;
       let candidate = Math.floor(prev / 12) * 12 + pc;
@@ -420,16 +419,16 @@ export function PianoStudioView() {
             )}
           </div>
 
-          {/* Scale Overlay Selector */}
+          {/* Scale Overlay Selector (synced with Instant Voicing Presets key) */}
           <div className="flex flex-wrap items-center gap-2">
             <Layers className="h-3.5 w-3.5 text-[var(--brass)]" />
             <select
               aria-label="Scale root"
-              value={scaleRoot}
-              onChange={(e) => setScaleRoot(e.target.value)}
+              value={studioKey}
+              onChange={(e) => setStudioKey(e.target.value as VoicingKey)}
               className="rounded-lg border border-[var(--line-strong)] bg-[var(--ink-soft)] px-2 py-1 text-xs font-medium text-[var(--ivory)]"
             >
-              {SCALE_ROOTS.map((r) => (
+              {VOICING_KEYS.map((r) => (
                 <option key={r} value={r}>
                   {r}
                 </option>
@@ -490,7 +489,10 @@ export function PianoStudioView() {
           {previewMidis.length > 0 && activeMidiNumbers.length === 0 && (
             <button
               type="button"
-              onClick={() => setPreviewMidis([])}
+              onClick={() => {
+                setPreviewMidis([]);
+                setActivePresetId(null);
+              }}
               className="text-[var(--brass)] hover:underline cursor-pointer"
             >
               Clear preset preview
@@ -506,34 +508,97 @@ export function PianoStudioView() {
 
       {/* Curated Voicing & Chord Presets */}
       <section className="rounded-2xl border border-[var(--line)] bg-[var(--panel)] p-4">
-        <div className="mb-3 flex items-center justify-between">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Sparkles className="h-4 w-4 text-[var(--brass)]" />
             <h3 className="font-display text-base font-semibold text-[var(--ivory)] m-0">
               Instant Voicing Presets
             </h3>
+            <span className="hidden sm:inline text-xs text-[var(--ivory-muted)]">
+              · Key of {studioKey}
+            </span>
           </div>
-          <span className="text-xs text-[var(--ivory-muted)]">
-            Click any voicing to audition, inspect chord-tone roles, or map to Guitar Studio
-          </span>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <label className="inline-flex items-center gap-1.5 text-xs text-[var(--ivory-muted)]">
+              <span className="font-medium">Key</span>
+              <select
+                aria-label="Voicing presets key"
+                value={studioKey}
+                onChange={(e) => setStudioKey(e.target.value as VoicingKey)}
+                className="rounded-lg border border-[var(--line-strong)] bg-[var(--ink-soft)] px-2 py-1 text-xs font-semibold text-[var(--ivory)]"
+              >
+                {VOICING_KEYS.map((k) => (
+                  <option key={k} value={k}>
+                    {k}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <div
+              role="group"
+              aria-label="Voicing style pack"
+              className="inline-flex rounded-xl border border-[var(--line)] bg-[var(--ink-soft)] p-0.5"
+            >
+              {VOICING_STYLE_PACKS.map((pack) => {
+                const active = voicingStylePack === pack.id;
+                return (
+                  <button
+                    key={pack.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setVoicingStylePack(pack.id)}
+                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                      active
+                        ? "bg-[var(--brass)]/25 text-[var(--ember)]"
+                        : "text-[var(--ivory-muted)] hover:text-[var(--ivory)]"
+                    }`}
+                  >
+                    {pack.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         </div>
 
         <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4 lg:grid-cols-8">
-          {CHORD_PRESETS.map((preset) => (
-            <button
-              key={preset.symbol}
-              type="button"
-              onClick={() => void handlePlayPreset(preset)}
-              className="group flex flex-col items-start rounded-xl border border-[var(--line)] bg-[var(--ink-soft)] p-3 text-left transition hover:border-[var(--brass)]/60 hover:bg-[var(--panel-raised)] cursor-pointer"
-            >
-              <span className="font-display text-base font-semibold text-[var(--ivory)] group-hover:text-[var(--ember)]">
-                {preset.label}
-              </span>
-              <span className="mt-0.5 text-[11px] text-[var(--ivory-muted)]">
-                {preset.vibe}
-              </span>
-            </button>
-          ))}
+          {voicingPresets.map((preset) => {
+            const isActive =
+              activePresetId === preset.id && previewMidis.length > 0;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                aria-pressed={isActive}
+                onClick={() => void handlePlayPreset(preset)}
+                className={`group flex flex-col items-start rounded-xl border p-3 text-left transition cursor-pointer ${
+                  isActive
+                    ? "border-[var(--brass)]/75 bg-[var(--brass)]/15 shadow-[0_0_16px_rgba(232,194,122,0.16)]"
+                    : "border-[var(--line)] bg-[var(--ink-soft)] hover:border-[var(--brass)]/60 hover:bg-[var(--panel-raised)]"
+                }`}
+              >
+                <div className="flex w-full items-center justify-between gap-1.5">
+                  <span
+                    className={`font-display text-base font-semibold leading-tight ${
+                      isActive
+                        ? "text-[var(--ember)]"
+                        : "text-[var(--ivory)] group-hover:text-[var(--ember)]"
+                    }`}
+                  >
+                    {preset.label}
+                  </span>
+                  <span className="shrink-0 rounded-md border border-[var(--brass)]/35 bg-[var(--brass)]/10 px-1.5 py-0.5 font-mono-tech text-[10px] font-semibold leading-none text-[var(--brass)]">
+                    {preset.roman}
+                  </span>
+                </div>
+                <span className="mt-1 text-[11px] text-[var(--ivory-muted)]">
+                  {preset.vibe}
+                </span>
+              </button>
+            );
+          })}
         </div>
       </section>
     </div>

@@ -180,11 +180,18 @@ export function MidiStatusBar() {
         ) : (
           <button
             type="button"
-            onClick={() => setAudioMuted(!audioMuted)}
-            aria-label={audioMuted ? "Unmute audio" : "Mute audio"}
+            onClick={() => {
+              if (audioMuted || volume <= 0.001) {
+                if (volume <= 0.001) setVolume(0.85);
+                setAudioMuted(false);
+              } else {
+                setAudioMuted(true);
+              }
+            }}
+            aria-label={audioMuted || volume <= 0.001 ? "Unmute audio" : "Mute audio"}
             className="rounded-lg border border-[var(--line)] bg-white/5 p-1 text-[var(--ivory)] hover:border-[var(--line-strong)] transition cursor-pointer"
           >
-            {audioMuted ? (
+            {audioMuted || volume <= 0.001 ? (
               <VolumeX className="h-3.5 w-3.5 text-rose-400" />
             ) : (
               <Volume2 className="h-3.5 w-3.5 text-[var(--brass)]" />
@@ -201,8 +208,13 @@ export function MidiStatusBar() {
           aria-label="Master Volume"
           onChange={(e) => {
             const v = parseFloat(e.target.value);
-            if (audioMuted && v > 0) setAudioMuted(false);
-            setVolume(v);
+            if (v <= 0.001) {
+              setVolume(0);
+              setAudioMuted(true);
+            } else {
+              if (audioMuted) setAudioMuted(false);
+              setVolume(v);
+            }
           }}
           className="h-1.5 w-16 accent-[var(--brass)] cursor-pointer"
         />

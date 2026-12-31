@@ -717,6 +717,13 @@
   margin-bottom: 0.75rem;
 }
 
+.fretnot-root .fn-presets-title-group {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
 .fretnot-root .fn-presets-title {
   margin: 0;
   display: inline-flex;
@@ -733,9 +740,65 @@
   color: var(--fn-ivory-muted);
 }
 
+.fretnot-root .fn-presets-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
+.fretnot-root .fn-presets-key-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--fn-ivory-muted);
+}
+
+.fretnot-root .fn-presets-key-select {
+  border: 1px solid var(--fn-line-strong);
+  background: rgba(12, 10, 8, 0.75);
+  color: var(--fn-ivory);
+  border-radius: 8px;
+  padding: 0.28rem 0.5rem;
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.fretnot-root .fn-presets-pack-group {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--fn-line);
+  background: rgba(12, 10, 8, 0.65);
+  border-radius: 10px;
+  padding: 2px;
+}
+
+.fretnot-root .fn-presets-pack-btn {
+  border: none;
+  background: transparent;
+  color: var(--fn-ivory-muted);
+  border-radius: 8px;
+  padding: 0.28rem 0.62rem;
+  font-size: 0.76rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.fretnot-root .fn-presets-pack-btn:hover {
+  color: var(--fn-ivory);
+}
+
+.fretnot-root .fn-presets-pack-btn.active {
+  background: rgba(212, 180, 131, 0.22);
+  color: #f6d899;
+}
+
 .fretnot-root .fn-presets-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
   gap: 0.55rem;
 }
 
@@ -769,6 +832,14 @@
   box-shadow: 0 0 14px rgba(232, 194, 122, 0.16);
 }
 
+.fretnot-root .fn-preset-top {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+}
+
 .fretnot-root .fn-preset-label {
   font-family: Georgia, "Iowan Old Style", serif;
   font-size: 0.98rem;
@@ -777,13 +848,26 @@
   line-height: 1.2;
 }
 
+.fretnot-root .fn-preset-roman {
+  flex-shrink: 0;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.64rem;
+  font-weight: 700;
+  line-height: 1;
+  padding: 0.2rem 0.35rem;
+  border-radius: 6px;
+  border: 1px solid rgba(212, 180, 131, 0.35);
+  background: rgba(212, 180, 131, 0.1);
+  color: var(--fn-brass);
+}
+
 .fretnot-root .fn-preset-btn:hover .fn-preset-label,
 .fretnot-root .fn-preset-btn.active .fn-preset-label {
   color: #f6d899;
 }
 
 .fretnot-root .fn-preset-vibe {
-  margin-top: 0.2rem;
+  margin-top: 0.25rem;
   font-size: 0.7rem;
   color: var(--fn-ivory-muted);
   line-height: 1.2;

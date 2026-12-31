@@ -344,7 +344,8 @@ export type SavedProgressionChord = {
 
 export const extractChordToken = (symbol: string): string => {
   const head = symbol.trim().split(/[\s(]+/)[0] ?? symbol.trim();
-  return head.split("/")[0] ?? head;
+  // Strip slash bass notes (e.g. Cmaj7/E -> Cmaj7) while preserving 6/9 chords (e.g. C6/9)
+  return head.replace(/\/[A-Ga-g](?:#|b|♯|♭)?$/, "");
 };
 
 export const mapSymbolToQuality = (

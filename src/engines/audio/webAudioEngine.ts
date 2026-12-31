@@ -146,6 +146,32 @@ export class WebAudioEngine implements AudioEngineAPI {
   private metronomeBeat = 0;
   private nextMetroTime = 0;
 
+  private isEffectivelyMuted(): boolean {
+    return this.muted || this.volume <= 0.001;
+  }
+
+  private getEffectiveGain(): number {
+    if (this.isEffectivelyMuted()) return 0;
+    // Perceptual curve so low slider positions taper smoothly down to true 0.0 silence
+    return Math.pow(this.volume, 1.6);
+  }
+
+  private applyMasterGain(): void {
+    if (!this.masterGain || !this.ctx) return;
+    const now = this.ctx.currentTime;
+    const target = this.getEffectiveGain();
+    this.masterGain.gain.cancelScheduledValues(now);
+    if (target === 0) {
+      this.masterGain.gain.setValueAtTime(0, now);
+      this.masterGain.gain.value = 0;
+    } else if (this.ctx.state !== "running") {
+      this.masterGain.gain.setValueAtTime(target, now);
+      this.masterGain.gain.value = target;
+    } else {
+      this.masterGain.gain.setTargetAtTime(target, now, 0.015);
+    }
+  }
+
   private ensureAudioContext(): AudioContext | null {
     if (typeof window === "undefined") return null;
 
@@ -158,7 +184,7 @@ export class WebAudioEngine implements AudioEngineAPI {
     if (!this.ctx) {
       this.ctx = new AudioCtx();
       this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.value = this.muted ? 0 : this.volume;
+      this.masterGain.gain.value = this.getEffectiveGain();
       this.masterGain.connect(this.ctx.destination);
     }
 
@@ -286,7 +312,7 @@ export class WebAudioEngine implements AudioEngineAPI {
       this.ensureGuitarInstrumentLoading();
     }
     const ctx = this.ctx;
-    if (!ctx || this.muted) return;
+    if (!ctx || this.isEffectivelyMuted()) return;
 
     const isLoadedOrFailed =
       kind === "guitar"
@@ -333,7 +359,7 @@ export class WebAudioEngine implements AudioEngineAPI {
     }
 
     void Promise.allSettled(waitTasks).then(() => {
-      if (this.muted) return;
+      if (this.isEffectivelyMuted()) return;
       if ((ctx.state as string) !== "running") {
         void ctx.resume().catch(() => undefined);
       }
@@ -792,7 +818,7 @@ export class WebAudioEngine implements AudioEngineAPI {
     arpeggiateMs?: number,
     channel: AudioChannel = "piano"
   ): void {
-    if (this.muted || midis.length === 0) return;
+    if (this.isEffectivelyMuted() || midis.length === 0) return;
 
     const kind: "piano" | "guitar" = channel === "guitar" ? "guitar" : "piano";
     const sorted = [...new Set(midis)].sort((a, b) => a - b);
@@ -863,30 +889,18 @@ export class WebAudioEngine implements AudioEngineAPI {
 
   setVolume(v: number): void {
     this.volume = Math.max(0, Math.min(1, v));
-    if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(
-        this.muted ? 0 : this.volume,
-        this.ctx.currentTime,
-        0.015
-      );
-    }
+    this.applyMasterGain();
   }
 
   setMuted(m: boolean): void {
     this.muted = m;
-    if (this.masterGain && this.ctx) {
-      this.masterGain.gain.setTargetAtTime(
-        this.muted ? 0 : this.volume,
-        this.ctx.currentTime,
-        0.015
-      );
-    }
+    this.applyMasterGain();
   }
 
   private scheduleMetronomeClick(time: number, accent: boolean): void {
     const ctx = this.ctx;
     const dest = this.masterGain;
-    if (!ctx || !dest || this.muted) return;
+    if (!ctx || !dest || this.isEffectivelyMuted()) return;
 
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
