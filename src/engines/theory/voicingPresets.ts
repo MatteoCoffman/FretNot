@@ -4,8 +4,10 @@ export type StudioScaleMode =
   | "major"
   | "minor"
   | "dorian"
-  | "mixolydian"
+  | "phrygian"
   | "lydian"
+  | "mixolydian"
+  | "locrian"
   | "harmonic minor"
   | "minor pentatonic"
   | "blues";
@@ -20,8 +22,10 @@ export const STUDIO_SCALE_MODES: StudioScaleModeMeta[] = [
   { id: "major", label: "Major (Ionian)", shortLabel: "Major" },
   { id: "minor", label: "Natural Minor (Aeolian)", shortLabel: "Minor" },
   { id: "dorian", label: "Dorian", shortLabel: "Dorian" },
-  { id: "mixolydian", label: "Mixolydian", shortLabel: "Mixolydian" },
+  { id: "phrygian", label: "Phrygian", shortLabel: "Phrygian" },
   { id: "lydian", label: "Lydian", shortLabel: "Lydian" },
+  { id: "mixolydian", label: "Mixolydian", shortLabel: "Mixolydian" },
+  { id: "locrian", label: "Locrian", shortLabel: "Locrian" },
   { id: "harmonic minor", label: "Harmonic Minor", shortLabel: "Harmonic Min" },
   { id: "minor pentatonic", label: "Minor Pentatonic", shortLabel: "Min Pent" },
   { id: "blues", label: "Blues", shortLabel: "Blues" },
@@ -120,6 +124,8 @@ function spellPitchClass(
   const minorish =
     scaleMode === "minor" ||
     scaleMode === "dorian" ||
+    scaleMode === "phrygian" ||
+    scaleMode === "locrian" ||
     scaleMode === "harmonic minor" ||
     scaleMode === "minor pentatonic" ||
     scaleMode === "blues";
@@ -327,6 +333,92 @@ const MODE_PACKS: Record<StudioScaleMode, Record<VoicingStylePackId, PresetTempl
       tpl(7, "m9", "v", "Minor v"),
       tpl(10, "maj7", "bVII", "Resolution bVII", "flat"),
       tpl(7, "7b9", "V", "Turnaround V"),
+    ],
+  },
+
+  phrygian: {
+    jazz: [
+      tpl(0, "m7", "i", "Phrygian Home"),
+      tpl(1, "maj7", "bII", "Signature bII", "flat"),
+      tpl(1, "maj7#11", "bII#11", "Neapolitan Lift", "flat"),
+      tpl(3, "9", "bIII", "Warm bIII", "flat"),
+      tpl(5, "m9", "iv", "Dark iv"),
+      tpl(7, "m7b5", "vø7", "Tense vø7"),
+      tpl(8, "maj7", "bVI", "Lush bVI", "flat"),
+      tpl(10, "m7", "bvii", "Modal bvii", "flat"),
+    ],
+    "neo-soul": [
+      tpl(0, "m7", "i", "Dark Tonic"),
+      tpl(1, "maj9", "bII", "Velvet bII", "flat"),
+      tpl(1, "maj7#11", "bII#11", "Floating bII", "flat"),
+      tpl(3, "9sus4", "bIII", "Soul bIII", "flat"),
+      tpl(5, "m11", "iv", "Deep iv"),
+      tpl(8, "maj9", "bVI", "Dreamy bVI", "flat"),
+      tpl(10, "m7", "bvii", "Smooth bvii", "flat"),
+      tpl(1, "6/9", "bII6/9", "Warm Resolve", "flat"),
+    ],
+    pop: [
+      tpl(0, "m", "i", "Phrygian Home"),
+      tpl(1, "", "bII", "Signature bII", "flat"),
+      tpl(3, "", "bIII", "Bright bIII", "flat"),
+      tpl(5, "m", "iv", "Subdominant iv"),
+      tpl(8, "", "bVI", "Dramatic bVI", "flat"),
+      tpl(10, "m", "bvii", "Modal bvii", "flat"),
+      tpl(1, "maj7", "bIImaj7", "Cinematic bII", "flat"),
+      tpl(0, "sus4", "isus4", "Tense Lift"),
+    ],
+    gospel: [
+      tpl(0, "m7", "i", "Phrygian Home"),
+      tpl(1, "maj9", "bII", "Neapolitan bII", "flat"),
+      tpl(3, "13", "bIII", "Lifted bIII", "flat"),
+      tpl(5, "m11", "iv", "Deep iv"),
+      tpl(7, "m7b5", "vø7", "Half-Dim v"),
+      tpl(8, "maj7", "bVI", "Warm bVI", "flat"),
+      tpl(10, "m7", "bvii", "Passing bvii", "flat"),
+      tpl(7, "7b9", "V", "Cadence Pull"),
+    ],
+  },
+
+  locrian: {
+    jazz: [
+      tpl(0, "m7b5", "iø7", "Locrian Home"),
+      tpl(1, "maj7", "bII", "Grounding bII", "flat"),
+      tpl(3, "m9", "biii", "Cool biii", "flat"),
+      tpl(5, "m7", "iv", "Dark iv"),
+      tpl(6, "maj7#11", "bV", "Bright bV", "flat"),
+      tpl(8, "13", "bVI", "Dominant bVI", "flat"),
+      tpl(10, "m9", "bvii", "Modal bvii", "flat"),
+      tpl(0, "dim7", "i°7", "Dim Tonic"),
+    ],
+    "neo-soul": [
+      tpl(0, "m7b5", "iø7", "Moody Locrian"),
+      tpl(1, "maj9", "bII", "Velvet bII", "flat"),
+      tpl(3, "m11", "biii", "Floating biii", "flat"),
+      tpl(5, "m7", "iv", "Deep iv"),
+      tpl(6, "maj7#11", "bV", "Dreamy bV", "flat"),
+      tpl(8, "9sus4", "bVI", "Soul bVI", "flat"),
+      tpl(10, "m9", "bvii", "Warm bvii", "flat"),
+      tpl(6, "maj9", "bV9", "Shimmer bV", "flat"),
+    ],
+    pop: [
+      tpl(0, "m7b5", "iø7", "Locrian Tonic"),
+      tpl(1, "", "bII", "Lift bII", "flat"),
+      tpl(3, "m", "biii", "Minor biii", "flat"),
+      tpl(5, "m", "iv", "Dark iv"),
+      tpl(6, "", "bV", "Bright bV", "flat"),
+      tpl(8, "", "bVI", "Anthem bVI", "flat"),
+      tpl(10, "m", "bvii", "Passing bvii", "flat"),
+      tpl(1, "maj7", "bIImaj7", "Lush bII", "flat"),
+    ],
+    gospel: [
+      tpl(0, "m7b5", "iø7", "Half-Dim Home"),
+      tpl(1, "6/9", "bII", "Warm bII", "flat"),
+      tpl(3, "m9", "biii", "Smooth biii", "flat"),
+      tpl(5, "m7", "iv", "Deep iv"),
+      tpl(6, "maj7#11", "bV", "Lifted bV", "flat"),
+      tpl(8, "13", "bVI", "Gospel bVI", "flat"),
+      tpl(10, "m9", "bvii", "Resolve bvii", "flat"),
+      tpl(0, "dim7", "i°7", "Dim Tension"),
     ],
   },
 

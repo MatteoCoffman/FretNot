@@ -89,5 +89,29 @@ describe("voicingPresets", () => {
       "vii°7:G#dim7",
       "i9:Am9",
     ]);
+
+    const ePhrygian = getVoicingPresetsForKey("E", "jazz", "phrygian");
+    expect(ePhrygian.map((p) => `${p.roman}:${p.symbol}`)).toEqual([
+      "i:Em7",
+      "bII:Fmaj7",
+      "bII#11:Fmaj7#11",
+      "bIII:G9",
+      "iv:Am9",
+      "vø7:Bm7b5",
+      "bVI:Cmaj7",
+      "bvii:Dm7",
+    ]);
+
+    const bLocrian = getVoicingPresetsForKey("B", "jazz", "locrian");
+    expect(bLocrian.map((p) => `${p.roman}:${p.symbol}`)).toEqual([
+      "iø7:Bm7b5",
+      "bII:Cmaj7",
+      "biii:Dm9",
+      "iv:Em7",
+      "bV:Fmaj7#11",
+      "bVI:G13",
+      "bvii:Am9",
+      "i°7:Bdim7",
+    ]);
   });
 });
