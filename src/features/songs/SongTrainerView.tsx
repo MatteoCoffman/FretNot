@@ -17,6 +17,8 @@ import {
   FileAudio,
   X,
   Lock,
+  Smartphone,
+  Music2,
 } from 'lucide-react';
 import {
   deleteUserSong,
@@ -95,6 +97,23 @@ export function SongTrainerView() {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [showResults, setShowResults] = useState<boolean>(false);
   const [isViewDragActive, setIsViewDragActive] = useState<boolean>(false);
+  const [isPortraitPhone, setIsPortraitPhone] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 640 && window.innerHeight > window.innerWidth : false
+  );
+  const [mobileZoom2Oct, setMobileZoom2Oct] = useState<boolean>(true);
+  const [dismissedRotateHint, setDismissedRotateHint] = useState<boolean>(false);
+
+  useEffect(() => {
+    const checkViewport = () => {
+      setIsPortraitPhone(window.innerWidth < 640 && window.innerHeight > window.innerWidth);
+    };
+    window.addEventListener('resize', checkViewport);
+    window.addEventListener('orientationchange', checkViewport);
+    return () => {
+      window.removeEventListener('resize', checkViewport);
+      window.removeEventListener('orientationchange', checkViewport);
+    };
+  }, []);
 
   const directFileInputRef = useRef<HTMLInputElement | null>(null);
   const pendingUploadFileRef = useRef<File | null>(null);
@@ -331,14 +350,25 @@ export function SongTrainerView() {
     }
   };
 
-  // Smart piano range: wide enough to show every non-muted note in the song while keeping keys big & readable
+  // Smart piano range: full song span on desktop/landscape, optional 2-octave touch zoom on portrait phones
   const { startMidi, endMidi } = useMemo(() => {
     const song = engineState.song;
+    if (isPortraitPhone && mobileZoom2Oct) {
+      if (!song) return { startMidi: 48, endMidi: 72 };
+      const focusNotes = song.notes.filter(
+        (n) => n.hand !== 'muted' && (engineState.handFilter === 'LH' ? n.hand === 'LH' : n.hand === 'RH')
+      );
+      const pool = focusNotes.length > 0 ? focusNotes : song.notes.filter((n) => n.hand !== 'muted');
+      if (pool.length === 0) return { startMidi: 48, endMidi: 72 };
+      const avg = pool.reduce((sum, n) => sum + n.midi, 0) / pool.length;
+      const start = Math.max(24, Math.min(84, Math.floor((avg - 12) / 12) * 12));
+      return { startMidi: start, endMidi: start + 24 };
+    }
     if (!song) return { startMidi: 36, endMidi: 84 }; // C2–C6 (49 keys)
     const minOctaveC = Math.max(21, Math.min(36, Math.floor(song.minMidi / 12) * 12));
     const maxOctaveC = Math.min(108, Math.max(84, Math.ceil((song.maxMidi + 1) / 12) * 12));
     return { startMidi: minOctaveC, endMidi: maxOctaveC };
-  }, [engineState.song]);
+  }, [engineState.song, engineState.handFilter, isPortraitPhone, mobileZoom2Oct]);
 
   const hitBadge = formatHitBadge(engineState);
   const telemetry: ScoreTelemetry | null = engineState.lastTelemetry;
@@ -670,6 +700,43 @@ export function SongTrainerView() {
         onLoopChange={(enabled, start, end) => songEngine.setLoop(enabled, start, end)}
       />
 
+      {/* Portrait Phone Ergonomics Tip Banner (portrait phones < 640px only) */}
+      {isPortraitPhone && !dismissedRotateHint && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-300/25 bg-amber-400/10 px-3 py-2 text-[11px] text-amber-100 sm:hidden">
+          <div className="flex items-center gap-2">
+            <Smartphone className="h-3.5 w-3.5 shrink-0 rotate-90 text-amber-300" />
+            <span>Rotate to landscape for full-width keys, or use 2-Oct Zoom / Sheet Music.</span>
+          </div>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setMobileZoom2Oct((z) => !z)}
+              className="rounded-lg border border-amber-300/40 bg-amber-400/20 px-2 py-0.5 font-semibold text-amber-100"
+            >
+              {mobileZoom2Oct ? 'Full Range' : '2-Oct Zoom'}
+            </button>
+            {displayMode !== 'sheet' && (
+              <button
+                type="button"
+                onClick={() => setDisplayMode('sheet')}
+                className="inline-flex items-center gap-1 rounded-lg border border-emerald-400/40 bg-emerald-500/20 px-2 py-0.5 font-semibold text-emerald-200"
+              >
+                <Music2 className="h-3 w-3" />
+                Sheet
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label="Dismiss rotate hint"
+              onClick={() => setDismissedRotateHint(true)}
+              className="rounded p-0.5 text-amber-200/70 hover:text-amber-100"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Synced VexFlow Grand Staff (shown in Split View and Sheet Music modes) */}
       {(displayMode === 'split' || displayMode === 'sheet') && (
         <SyncedSheetMusic
@@ -691,7 +758,7 @@ export function SongTrainerView() {
       />
 
       {/* Keyboard / Shortcuts Hint Footer */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-stone-500">
+      <div className="hidden sm:flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-stone-500">
         <span>
           Space: Play/Pause ·{' '}
           {user

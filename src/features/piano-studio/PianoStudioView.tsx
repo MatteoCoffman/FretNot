@@ -47,9 +47,11 @@ const SCALE_TYPES = [
 ];
 
 const KEYBOARD_RANGES = [
-  { label: "49 Keys", startMidi: 36, endMidi: 84 },
-  { label: "61 Keys", startMidi: 36, endMidi: 96 },
-  { label: "88 Keys", startMidi: 21, endMidi: 108 },
+  { label: "25", desktopLabel: "25 Keys", startMidi: 48, endMidi: 72 },
+  { label: "37", desktopLabel: "37 Keys", startMidi: 48, endMidi: 84 },
+  { label: "49", desktopLabel: "49 Keys", startMidi: 36, endMidi: 84 },
+  { label: "61", desktopLabel: "61 Keys", startMidi: 36, endMidi: 96 },
+  { label: "88", desktopLabel: "88 Keys", startMidi: 21, endMidi: 108 },
 ];
 
 const CORE_LEGEND_ROLES: ChordToneRole[] = [
@@ -185,7 +187,7 @@ export function PianoStudioView() {
           />
         </div>
 
-        <div className="lg:col-span-4 h-[212px] overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--panel)] p-4 flex flex-col justify-between gap-2">
+        <div className="hidden lg:flex lg:col-span-4 h-[212px] overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--panel)] p-4 flex-col justify-between gap-2">
           <div>
             <div className="flex items-center justify-between gap-2">
               <span className="text-[11px] font-semibold uppercase tracking-[0.16em] text-[var(--brass)]">
@@ -240,7 +242,7 @@ export function PianoStudioView() {
                   keyboardRange.endMidi === preset.endMidi;
                 return (
                   <button
-                    key={preset.label}
+                    key={preset.desktopLabel}
                     type="button"
                     onClick={() =>
                       setKeyboardRange({
@@ -248,23 +250,59 @@ export function PianoStudioView() {
                         endMidi: preset.endMidi,
                       })
                     }
-                    className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition cursor-pointer ${
+                    className={`rounded-lg px-2 py-1 text-xs font-semibold transition cursor-pointer sm:px-2.5 ${
                       active
                         ? "bg-[var(--brass)]/25 text-[var(--ember)]"
                         : "text-[var(--ivory-muted)] hover:text-[var(--ivory)]"
                     }`}
                   >
-                    {preset.label}
+                    <span className="sm:hidden">{preset.label}k</span>
+                    <span className="hidden sm:inline">{preset.desktopLabel}</span>
                   </button>
                 );
               })}
             </div>
 
-            {/* QWERTY Hints & Octave */}
+            {/* Octave Shift for 25/37/49-key ranges */}
+            {keyboardRange.endMidi - keyboardRange.startMidi < 87 && (
+              <div className="inline-flex items-center gap-0.5 rounded-xl border border-[var(--line)] bg-[var(--ink-soft)] px-1.5 py-0.5 text-xs text-[var(--ivory-muted)]">
+                <button
+                  type="button"
+                  aria-label="Shift keyboard down an octave"
+                  disabled={keyboardRange.startMidi <= 21}
+                  onClick={() => {
+                    const span = keyboardRange.endMidi - keyboardRange.startMidi;
+                    const nextStart = Math.max(21, keyboardRange.startMidi - 12);
+                    setKeyboardRange({ startMidi: nextStart, endMidi: nextStart + span });
+                  }}
+                  className="rounded px-1.5 py-0.5 text-[var(--ivory)] hover:bg-white/10 disabled:opacity-35 cursor-pointer"
+                >
+                  −
+                </button>
+                <span className="px-1 font-mono-tech text-[11px] text-[var(--brass)]">
+                  Oct
+                </span>
+                <button
+                  type="button"
+                  aria-label="Shift keyboard up an octave"
+                  disabled={keyboardRange.endMidi >= 108}
+                  onClick={() => {
+                    const span = keyboardRange.endMidi - keyboardRange.startMidi;
+                    const nextEnd = Math.min(108, keyboardRange.endMidi + 12);
+                    setKeyboardRange({ startMidi: nextEnd - span, endMidi: nextEnd });
+                  }}
+                  className="rounded px-1.5 py-0.5 text-[var(--ivory)] hover:bg-white/10 disabled:opacity-35 cursor-pointer"
+                >
+                  +
+                </button>
+              </div>
+            )}
+
+            {/* QWERTY Hints & Octave (desktop only) */}
             <button
               type="button"
               onClick={() => setShowQwertyHints((v) => !v)}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
+              className={`hidden md:inline-flex items-center gap-1.5 rounded-xl border px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
                 showQwertyHints
                   ? "border-[var(--brass)]/45 bg-[var(--brass)]/10 text-[var(--ember)]"
                   : "border-[var(--line)] bg-white/5 text-[var(--ivory-muted)]"
@@ -275,7 +313,7 @@ export function PianoStudioView() {
             </button>
 
             {showQwertyHints && (
-              <div className="inline-flex items-center gap-1 rounded-xl border border-[var(--line)] bg-[var(--ink-soft)] px-2 py-1 text-xs text-[var(--ivory-muted)]">
+              <div className="hidden md:inline-flex items-center gap-1 rounded-xl border border-[var(--line)] bg-[var(--ink-soft)] px-2 py-1 text-xs text-[var(--ivory-muted)]">
                 <span>Octave</span>
                 <button
                   type="button"
@@ -349,11 +387,14 @@ export function PianoStudioView() {
         />
 
         <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--ivory-muted)]/75">
-          <span>
+          <span className="hidden md:inline">
             Tip: Use <span className="font-mono-tech text-[var(--ivory)]">Z–M</span> (lower) and{" "}
             <span className="font-mono-tech text-[var(--ivory)]">Q–P</span> (upper) to play; hold{" "}
             <span className="font-mono-tech text-[var(--ivory)]">Shift</span> for sustain pedal;{" "}
             <span className="font-mono-tech text-[var(--ivory)]">[ / ]</span> shifts octaves.
+          </span>
+          <span className="md:hidden">
+            Multi-touch supported — use two or more fingers, or toggle Sustain ON to latch chords.
           </span>
           {previewMidis.length > 0 && activeMidiNumbers.length === 0 && (
             <button

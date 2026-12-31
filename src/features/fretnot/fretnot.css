@@ -1090,6 +1090,18 @@
   }
 }
 
+@media (max-width: 767px) {
+  .fretnot-root .fretboard-scroll {
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    padding-bottom: 0.35rem;
+  }
+
+  .fretnot-root .fret {
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
 @media (max-width: 640px) {
   .fretnot-root .fn-form-grid {
     grid-template-columns: 1fr;

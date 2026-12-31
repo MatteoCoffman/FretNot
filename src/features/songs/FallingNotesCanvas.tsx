@@ -196,9 +196,8 @@ export const FallingNotesCanvas: React.FC<FallingNotesCanvasProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [size, setSize] = useState({ width: 960, height: 340 });
 
-  // Track pointer glissando on virtual piano keys
-  const activePointerMidiRef = useRef<number | null>(null);
-  const isPointerDownRef = useRef(false);
+  // Multi-touch pointer map (pointerId -> midi) for mobile & desktop glissando
+  const activePointersRef = useRef<Map<number, number>>(new Map());
 
   // Live MIDI sounding notes for interactive keyboard highlight
   const soundingNotes = useLiveMidiStore((s) => s.soundingNotes);
@@ -582,39 +581,51 @@ export const FallingNotesCanvas: React.FC<FallingNotesCanvasProps> = ({
     return () => cancelAnimationFrame(rafId);
   }, []);
 
-  // Pointer handlers for interactive Piano Strip
+  // Multi-touch pointer handlers for interactive Piano Strip
+  const releasePointer = (pointerId: number) => {
+    const prevMidi = activePointersRef.current.get(pointerId);
+    if (prevMidi === undefined) return;
+    activePointersRef.current.delete(pointerId);
+    const stillHeld = Array.from(activePointersRef.current.values()).includes(prevMidi);
+    if (!stillHeld) {
+      midiEngine.triggerVirtualNoteOff(prevMidi);
+    }
+  };
+
   const handleKeyPointerDown = (midi: number, e: React.PointerEvent) => {
     e.preventDefault();
     void audioEngine.init();
-    isPointerDownRef.current = true;
-    activePointerMidiRef.current = midi;
+    const existing = activePointersRef.current.get(e.pointerId);
+    if (existing !== undefined && existing !== midi) {
+      releasePointer(e.pointerId);
+    }
+    activePointersRef.current.set(e.pointerId, midi);
     midiEngine.triggerVirtualNoteOn(midi, 0.85);
   };
 
-  const handleKeyPointerEnter = (midi: number) => {
-    if (!isPointerDownRef.current) return;
-    if (activePointerMidiRef.current !== null && activePointerMidiRef.current !== midi) {
-      midiEngine.triggerVirtualNoteOff(activePointerMidiRef.current);
-    }
-    activePointerMidiRef.current = midi;
+  const handleKeyPointerEnter = (midi: number, e: React.PointerEvent) => {
+    if (!activePointersRef.current.has(e.pointerId)) return;
+    const prevMidi = activePointersRef.current.get(e.pointerId);
+    if (prevMidi === midi) return;
+    releasePointer(e.pointerId);
+    activePointersRef.current.set(e.pointerId, midi);
     midiEngine.triggerVirtualNoteOn(midi, 0.85);
-  };
-
-  const releaseActivePointerKey = () => {
-    if (activePointerMidiRef.current !== null) {
-      midiEngine.triggerVirtualNoteOff(activePointerMidiRef.current);
-      activePointerMidiRef.current = null;
-    }
-    isPointerDownRef.current = false;
   };
 
   useEffect(() => {
-    const onGlobalUp = () => releaseActivePointerKey();
+    const onGlobalUp = (e: PointerEvent) => releasePointer(e.pointerId);
+    const onBlur = () => {
+      const held = new Set(activePointersRef.current.values());
+      activePointersRef.current.clear();
+      held.forEach((m) => midiEngine.triggerVirtualNoteOff(m));
+    };
     window.addEventListener('pointerup', onGlobalUp);
     window.addEventListener('pointercancel', onGlobalUp);
+    window.addEventListener('blur', onBlur);
     return () => {
       window.removeEventListener('pointerup', onGlobalUp);
       window.removeEventListener('pointercancel', onGlobalUp);
+      window.removeEventListener('blur', onBlur);
     };
   }, []);
 
@@ -664,14 +675,9 @@ export const FallingNotesCanvas: React.FC<FallingNotesCanvasProps> = ({
 
       {/* Pixel-for-Pixel Aligned Interactive Piano Strip */}
       <div
-        className="relative w-full border-t border-amber-300/25 bg-[#12100e]"
+        className="relative w-full touch-none border-t border-amber-300/25 bg-[#12100e]"
         style={{ height: 108, width: size.width }}
-        onPointerLeave={() => {
-          if (isPointerDownRef.current && activePointerMidiRef.current !== null) {
-            midiEngine.triggerVirtualNoteOff(activePointerMidiRef.current);
-            activePointerMidiRef.current = null;
-          }
-        }}
+        onPointerLeave={(e) => releasePointer(e.pointerId)}
       >
         {/* White Keys */}
         {whiteKeys.map((k) => {
@@ -696,11 +702,12 @@ export const FallingNotesCanvas: React.FC<FallingNotesCanvasProps> = ({
               aria-label={`Piano key ${k.label}`}
               data-midi={k.midi}
               onPointerDown={(e) => handleKeyPointerDown(k.midi, e)}
-              onPointerEnter={() => handleKeyPointerEnter(k.midi)}
+              onPointerEnter={(e) => handleKeyPointerEnter(k.midi, e)}
               style={{
                 left: k.x,
                 width: k.width,
                 height: 106,
+                WebkitTapHighlightColor: 'transparent',
               }}
               className={`absolute top-0 flex flex-col items-center justify-end rounded-b-[5px] border-r border-b border-stone-400/70 pb-1.5 transition-colors duration-75 ${bgClass}`}
             >
@@ -744,11 +751,12 @@ export const FallingNotesCanvas: React.FC<FallingNotesCanvasProps> = ({
               aria-label={`Piano key ${k.label}`}
               data-midi={k.midi}
               onPointerDown={(e) => handleKeyPointerDown(k.midi, e)}
-              onPointerEnter={() => handleKeyPointerEnter(k.midi)}
+              onPointerEnter={(e) => handleKeyPointerEnter(k.midi, e)}
               style={{
                 left: k.x,
                 width: k.width,
                 height: 66,
+                WebkitTapHighlightColor: 'transparent',
               }}
               className={`absolute top-0 z-10 flex flex-col items-center justify-end rounded-b-[4px] border pb-1.5 shadow-md transition-colors duration-75 ${bgClass}`}
             >

@@ -83,8 +83,12 @@ export function MidiStatusBar() {
 
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--line)] bg-[var(--panel)]/90 px-3 py-2 text-xs text-[var(--ivory-muted)] shadow-sm">
-      {/* MIDI Input Status & Device Picker */}
-      <div className="flex items-center gap-2 pr-2 border-r border-[var(--line)]">
+      {/* MIDI Input Status & Device Picker (hidden on phones unless a hardware MIDI device is connected) */}
+      <div
+        className={`${
+          connectedDevices.length > 0 ? "flex" : "hidden sm:flex"
+        } items-center gap-2 pr-2 border-r border-[var(--line)]`}
+      >
         <span className={`h-2 w-2 rounded-full ${statusColor}`} />
         <Cable className="h-3.5 w-3.5 text-[var(--brass)]" />
         <span className="font-medium text-[var(--ivory)] whitespace-nowrap">

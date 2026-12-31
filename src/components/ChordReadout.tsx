@@ -34,12 +34,12 @@ export function ChordReadout({
         </span>
 
         {/* Action buttons */}
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           {hasNotes && onPlayChord && (
             <button
               type="button"
               onClick={onPlayChord}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--line-strong)] bg-white/5 px-3 py-1 text-xs font-semibold text-[var(--ivory)] hover:border-[var(--brass)] hover:bg-[var(--brass)]/10 transition cursor-pointer"
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[var(--line-strong)] bg-white/5 px-2.5 py-1 text-xs font-semibold text-[var(--ivory)] hover:border-[var(--brass)] hover:bg-[var(--brass)]/10 transition cursor-pointer sm:gap-1.5 sm:px-3"
             >
               <Play className="h-3.5 w-3.5 text-[var(--brass)]" />
               Hear
@@ -49,17 +49,18 @@ export function ChordReadout({
             <button
               type="button"
               onClick={() => onViewOnFretNot(detected.symbol!)}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full bg-gradient-to-b from-[#e4c79a] to-[#c9a36a] px-3.5 py-1 text-xs font-semibold text-[#1a130c] shadow-sm hover:brightness-105 transition cursor-pointer"
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-gradient-to-b from-[#e4c79a] to-[#c9a36a] px-2.5 py-1 text-xs font-semibold text-[#1a130c] shadow-sm hover:brightness-105 transition cursor-pointer sm:gap-1.5 sm:px-3.5"
             >
               <Guitar className="h-3.5 w-3.5" />
-              View on Guitar
+              <span className="sm:hidden">Guitar</span>
+              <span className="hidden sm:inline">View on Guitar</span>
             </button>
           )}
           {hasNotes && detected.symbol && onAskCoach && (
             <button
               type="button"
               onClick={() => onAskCoach(detected.symbol!)}
-              className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--brass)]/40 bg-[var(--brass)]/10 px-3 py-1 text-xs font-semibold text-[var(--ember)] hover:bg-[var(--brass)]/20 transition cursor-pointer"
+              className="inline-flex items-center gap-1 whitespace-nowrap rounded-full border border-[var(--brass)]/40 bg-[var(--brass)]/10 px-2.5 py-1 text-xs font-semibold text-[var(--ember)] hover:bg-[var(--brass)]/20 transition cursor-pointer sm:gap-1.5 sm:px-3"
             >
               <Sparkles className="h-3.5 w-3.5" />
               Explain

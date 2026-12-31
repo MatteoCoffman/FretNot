@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Note } from "@tonaljs/tonal";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 import { useLiveMidiStore, type ActiveNoteInfo } from "../store/useLiveMidiStore";
 import { useAppStore } from "../store/useAppStore";
 import { midiEngine } from "../engines/midi/midiEngine";
@@ -90,6 +91,17 @@ function resolveHandColor(value: string | undefined): string | null {
   return value;
 }
 
+function countWhiteKeys(startMidi: number, endMidi: number): number {
+  let count = 0;
+  for (let m = startMidi; m <= endMidi; m++) {
+    if (!BLACK_SEMITONES.has(((m % 12) + 12) % 12)) count++;
+  }
+  return Math.max(1, count);
+}
+
+// Minimum white-key width before mobile octave-windowing activates on narrow screens
+const MIN_COMFORTABLE_WHITE_KEY_PX = 22;
+
 export function PianoKeyboard({
   startMidi: startProp,
   endMidi: endProp,
@@ -114,10 +126,80 @@ export function PianoKeyboard({
   const storeActiveMidis = useLiveMidiStore((s) => s.activeMidiNumbers);
   const storeSoundingNotes = useLiveMidiStore((s) => s.soundingNotes);
 
-  const startMidi = startProp ?? storeRange.startMidi;
-  const endMidi = endProp ?? storeRange.endMidi;
+  const requestedStart = startProp ?? storeRange.startMidi;
+  const requestedEnd = endProp ?? storeRange.endMidi;
   const activeMidis = activeProp ?? storeActiveMidis;
   const soundingNotes = soundingProp ?? storeSoundingNotes;
+
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const [containerWidth, setContainerWidth] = useState<number>(() =>
+    typeof window !== "undefined" ? window.innerWidth : 1024
+  );
+  const [mobileWindowStart, setMobileWindowStart] = useState<number>(() =>
+    Math.max(requestedStart, Math.min(48, requestedEnd - 24))
+  );
+  const [forceFullRangeOnMobile, setForceFullRangeOnMobile] = useState<boolean>(false);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const update = () => {
+      const w = el.getBoundingClientRect().width;
+      if (w > 0) setContainerWidth(w);
+    };
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  const requestedWhiteCount = useMemo(
+    () => countWhiteKeys(requestedStart, requestedEnd),
+    [requestedStart, requestedEnd]
+  );
+
+  // Only activate compact 2-octave mobile windowing when keys would become uncomfortably skinny
+  const needsMobileWindow =
+    containerWidth < 680 &&
+    requestedEnd - requestedStart > 24 &&
+    containerWidth / requestedWhiteCount < MIN_COMFORTABLE_WHITE_KEY_PX;
+
+  const targetNoteArray = useMemo(() => {
+    if (!targetNotes) return [];
+    return targetNotes instanceof Set ? Array.from(targetNotes) : targetNotes;
+  }, [targetNotes]);
+
+  const targetNoteKey = useMemo(
+    () => [...targetNoteArray].sort((a, b) => a - b).join(","),
+    [targetNoteArray]
+  );
+
+  // Auto-center the 2-octave mobile window around targetNotes (e.g. Quizzer/Sight-Reading)
+  useEffect(() => {
+    if (!needsMobileWindow) return;
+    if (targetNoteArray.length > 0) {
+      const minT = Math.min(...targetNoteArray);
+      const maxT = Math.max(...targetNoteArray);
+      const mid = (minT + maxT) / 2;
+      // Snap window start to C octave near the target center
+      const idealStart = Math.floor((mid - 12) / 12) * 12;
+      const clampedStart = Math.max(
+        requestedStart,
+        Math.min(requestedEnd - 24, idealStart)
+      );
+      setMobileWindowStart(clampedStart);
+    } else {
+      setMobileWindowStart((prev) =>
+        Math.max(requestedStart, Math.min(requestedEnd - 24, prev))
+      );
+    }
+  }, [needsMobileWindow, targetNoteKey, requestedStart, requestedEnd, targetNoteArray]);
+
+  const useWindowedRange = needsMobileWindow && !forceFullRangeOnMobile;
+  const startMidi = useWindowedRange ? mobileWindowStart : requestedStart;
+  const endMidi = useWindowedRange
+    ? Math.min(requestedEnd, mobileWindowStart + 24)
+    : requestedEnd;
 
   const activeSet = useMemo(() => new Set(activeMidis), [activeMidis]);
 
@@ -160,8 +242,8 @@ export function PianoKeyboard({
     return { whiteKeys: whites, blackKeys: blacks };
   }, [startMidi, endMidi]);
 
-  const pointerDownRef = useRef(false);
-  const activePointerMidiRef = useRef<number | null>(null);
+  // Multi-touch pointer map (pointerId -> midi) so mobile/tablet players can play real chords!
+  const activePointersRef = useRef<Map<number, number>>(new Map());
 
   const pressKey = (midi: number) => {
     if (!interactive) return;
@@ -180,22 +262,64 @@ export function PianoKeyboard({
     onNoteUp?.(midi);
   };
 
+  const releasePointer = (pointerId: number) => {
+    const prevMidi = activePointersRef.current.get(pointerId);
+    if (prevMidi === undefined) return;
+    activePointersRef.current.delete(pointerId);
+    // Only release the note if no other finger is still holding the same key
+    const stillHeldByAnotherPointer = Array.from(activePointersRef.current.values()).includes(
+      prevMidi
+    );
+    if (!stillHeldByAnotherPointer) {
+      releaseKey(prevMidi);
+    }
+  };
+
   useEffect(() => {
-    const handleGlobalPointerUp = () => {
-      if (activePointerMidiRef.current !== null) {
-        releaseKey(activePointerMidiRef.current);
-        activePointerMidiRef.current = null;
-      }
-      pointerDownRef.current = false;
+    const handleGlobalPointerUp = (e: PointerEvent) => {
+      releasePointer(e.pointerId);
+    };
+    const handleWindowBlur = () => {
+      const held = new Set(activePointersRef.current.values());
+      activePointersRef.current.clear();
+      held.forEach((m) => releaseKey(m));
     };
 
     window.addEventListener("pointerup", handleGlobalPointerUp);
     window.addEventListener("pointercancel", handleGlobalPointerUp);
+    window.addEventListener("blur", handleWindowBlur);
     return () => {
       window.removeEventListener("pointerup", handleGlobalPointerUp);
       window.removeEventListener("pointercancel", handleGlobalPointerUp);
+      window.removeEventListener("blur", handleWindowBlur);
     };
   });
+
+  const handleKeyPointerDown = (midi: number, e: React.PointerEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const existing = activePointersRef.current.get(e.pointerId);
+    if (existing !== undefined && existing !== midi) {
+      releasePointer(e.pointerId);
+    }
+    activePointersRef.current.set(e.pointerId, midi);
+    pressKey(midi);
+  };
+
+  const handleKeyPointerEnter = (midi: number, e: React.PointerEvent) => {
+    if (!activePointersRef.current.has(e.pointerId)) return;
+    e.stopPropagation();
+    const prevMidi = activePointersRef.current.get(e.pointerId);
+    if (prevMidi === midi) return;
+    releasePointer(e.pointerId);
+    activePointersRef.current.set(e.pointerId, midi);
+    pressKey(midi);
+  };
+
+  const handleKeyPointerUp = (e: React.PointerEvent) => {
+    e.stopPropagation();
+    releasePointer(e.pointerId);
+  };
 
   const whiteCount = Math.max(1, whiteKeys.length);
   const whiteWidthPct = 100 / whiteCount;
@@ -240,14 +364,71 @@ export function PianoKeyboard({
     ? "h-32 sm:h-36"
     : "h-44 sm:h-52 md:h-56";
 
+  const canShiftDown = mobileWindowStart > requestedStart;
+  const canShiftUp = mobileWindowStart + 24 < requestedEnd;
+  const startLabel = Note.fromMidiSharps(startMidi) || `${startMidi}`;
+  const endLabel = Note.fromMidiSharps(endMidi) || `${endMidi}`;
+
   return (
     <div
-      className={`relative w-full select-none touch-none overflow-hidden rounded-2xl border border-[var(--line-strong)] bg-[#110e0b] p-2 pt-3 shadow-[inset_0_6px_14px_rgba(0,0,0,0.65),0_16px_32px_rgba(0,0,0,0.4)] ${className}`}
+      ref={containerRef}
+      className={`relative w-full select-none overflow-hidden rounded-2xl border border-[var(--line-strong)] bg-[#110e0b] p-2 pt-3 shadow-[inset_0_6px_14px_rgba(0,0,0,0.65),0_16px_32px_rgba(0,0,0,0.4)] ${className}`}
     >
-      {/* Red felt strip above piano keys */}
-      <div className="pointer-events-none absolute inset-x-2 top-2 h-1.5 rounded-t-sm bg-gradient-to-b from-[#6e1e23] to-[#3b0e11] shadow-inner" />
+      {/* Mobile-only 2-Octave Window Stepper (never appears on desktop) */}
+      {needsMobileWindow && (
+        <div className="mb-2 flex items-center justify-between gap-2 px-1 text-[11px] text-[var(--ivory-muted)]">
+          <div className="flex items-center gap-1.5">
+            {!forceFullRangeOnMobile && (
+              <>
+                <button
+                  type="button"
+                  disabled={!canShiftDown}
+                  onClick={() =>
+                    setMobileWindowStart((s) => Math.max(requestedStart, s - 12))
+                  }
+                  aria-label="Shift visible keyboard down one octave"
+                  className="inline-flex items-center gap-0.5 rounded-lg border border-[var(--line-strong)] bg-white/5 px-2 py-1 font-semibold text-[var(--ivory)] disabled:opacity-35"
+                >
+                  <ChevronLeft className="h-3.5 w-3.5" />
+                  Oct
+                </button>
+                <span className="font-mono-tech px-1 font-semibold text-[var(--brass)]">
+                  {startLabel}–{endLabel}
+                </span>
+                <button
+                  type="button"
+                  disabled={!canShiftUp}
+                  onClick={() =>
+                    setMobileWindowStart((s) => Math.min(requestedEnd - 24, s + 12))
+                  }
+                  aria-label="Shift visible keyboard up one octave"
+                  className="inline-flex items-center gap-0.5 rounded-lg border border-[var(--line-strong)] bg-white/5 px-2 py-1 font-semibold text-[var(--ivory)] disabled:opacity-35"
+                >
+                  Oct
+                  <ChevronRight className="h-3.5 w-3.5" />
+                </button>
+              </>
+            )}
+            {forceFullRangeOnMobile && (
+              <span className="font-mono-tech text-[var(--ivory-muted)]">
+                Full range ({startLabel}–{endLabel})
+              </span>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setForceFullRangeOnMobile((v) => !v)}
+            className="rounded-lg border border-[var(--line)] bg-white/5 px-2 py-1 text-[10px] font-semibold text-[var(--ivory-muted)] hover:text-[var(--ivory)]"
+          >
+            {forceFullRangeOnMobile ? "2-Oct Zoom" : "Show Full"}
+          </button>
+        </div>
+      )}
 
-      <div className={`relative w-full ${heightClass}`}>
+      {/* Red felt strip above piano keys */}
+      <div className="pointer-events-none relative mb-0 h-1.5 w-full rounded-t-sm bg-gradient-to-b from-[#6e1e23] to-[#3b0e11] shadow-inner" />
+
+      <div className={`relative w-full touch-none ${heightClass}`}>
         {/* White Keys Layer */}
         <div className="flex h-full w-full">
           {whiteKeys.map((key) => {
@@ -263,33 +444,12 @@ export function PianoKeyboard({
                 type="button"
                 data-midi={key.midi}
                 aria-label={`Piano key ${key.name}`}
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  pointerDownRef.current = true;
-                  activePointerMidiRef.current = key.midi;
-                  pressKey(key.midi);
-                }}
-                onPointerEnter={() => {
-                  if (
-                    pointerDownRef.current &&
-                    activePointerMidiRef.current !== key.midi
-                  ) {
-                    if (activePointerMidiRef.current !== null) {
-                      releaseKey(activePointerMidiRef.current);
-                    }
-                    activePointerMidiRef.current = key.midi;
-                    pressKey(key.midi);
-                  }
-                }}
-                onPointerUp={() => {
-                  if (activePointerMidiRef.current === key.midi) {
-                    releaseKey(key.midi);
-                    activePointerMidiRef.current = null;
-                  }
-                  pointerDownRef.current = false;
-                }}
+                onPointerDown={(e) => handleKeyPointerDown(key.midi, e)}
+                onPointerEnter={(e) => handleKeyPointerEnter(key.midi, e)}
+                onPointerUp={handleKeyPointerUp}
                 style={{
                   width: `${whiteWidthPct}%`,
+                  WebkitTapHighlightColor: "transparent",
                   background: v.isActive
                     ? `linear-gradient(180deg, #fffdf9 0%, ${v.activeAccent} 100%)`
                     : v.isTarget
@@ -328,9 +488,9 @@ export function PianoKeyboard({
                   </span>
                 )}
 
-                {/* QWERTY shortcut cap */}
+                {/* QWERTY shortcut cap (desktop only) */}
                 {v.qwertyChar && (
-                  <span className="mb-0.5 rounded bg-stone-900/15 px-1 text-[9px] font-mono-tech font-semibold text-stone-700">
+                  <span className="mb-0.5 hidden rounded bg-stone-900/15 px-1 text-[9px] font-mono-tech font-semibold text-stone-700 md:inline">
                     {v.qwertyChar}
                   </span>
                 )}
@@ -369,38 +529,14 @@ export function PianoKeyboard({
                 type="button"
                 data-midi={key.midi}
                 aria-label={`Piano key ${key.name}`}
-                onPointerDown={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  pointerDownRef.current = true;
-                  activePointerMidiRef.current = key.midi;
-                  pressKey(key.midi);
-                }}
-                onPointerEnter={(e) => {
-                  e.stopPropagation();
-                  if (
-                    pointerDownRef.current &&
-                    activePointerMidiRef.current !== key.midi
-                  ) {
-                    if (activePointerMidiRef.current !== null) {
-                      releaseKey(activePointerMidiRef.current);
-                    }
-                    activePointerMidiRef.current = key.midi;
-                    pressKey(key.midi);
-                  }
-                }}
-                onPointerUp={(e) => {
-                  e.stopPropagation();
-                  if (activePointerMidiRef.current === key.midi) {
-                    releaseKey(key.midi);
-                    activePointerMidiRef.current = null;
-                  }
-                  pointerDownRef.current = false;
-                }}
+                onPointerDown={(e) => handleKeyPointerDown(key.midi, e)}
+                onPointerEnter={(e) => handleKeyPointerEnter(key.midi, e)}
+                onPointerUp={handleKeyPointerUp}
                 style={{
                   left: `${leftPct}%`,
                   width: `${blackWidthPct}%`,
                   height: "61%",
+                  WebkitTapHighlightColor: "transparent",
                   background: v.isActive
                     ? `linear-gradient(180deg, #2a241d 0%, ${v.activeAccent} 100%)`
                     : "linear-gradient(180deg, #2c2722 0%, #161310 75%, #0c0a08 100%)",
@@ -428,7 +564,7 @@ export function PianoKeyboard({
                 )}
 
                 {v.qwertyChar && (
-                  <span className="text-[8px] font-mono-tech font-semibold text-stone-300/80">
+                  <span className="hidden text-[8px] font-mono-tech font-semibold text-stone-300/80 md:inline">
                     {v.qwertyChar}
                   </span>
                 )}

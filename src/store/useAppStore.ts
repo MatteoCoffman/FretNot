@@ -42,13 +42,25 @@ export interface AppState {
   clearPendingDrill: () => void;
 }
 
+function getInitialKeyboardRange(): KeyboardRange {
+  if (typeof window !== "undefined") {
+    if (window.innerWidth < 640) {
+      return { startMidi: 48, endMidi: 72 }; // 25-key (2 octaves, C3–C5) on phones
+    }
+    if (window.innerWidth < 900) {
+      return { startMidi: 48, endMidi: 84 }; // 37-key (3 octaves, C3–C6) on compact tablets
+    }
+  }
+  return { startMidi: 36, endMidi: 84 }; // 49-key (4 octaves, C2–C6) default on desktop
+}
+
 export const useAppStore = create<AppState>((set) => ({
   activeTab: "piano",
   audioReady: false,
   audioMuted: false,
   volume: 0.85,
   latencyOffsetMs: 0,
-  keyboardRange: { startMidi: 36, endMidi: 96 }, // 61-key C2–C7
+  keyboardRange: getInitialKeyboardRange(),
   metronomeOn: false,
   metronomeBpm: 90,
   selectedChordSymbol: null,

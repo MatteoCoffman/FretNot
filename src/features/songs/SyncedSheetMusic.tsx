@@ -270,7 +270,7 @@ export const SyncedSheetMusic: React.FC<SyncedSheetMusicProps> = ({
     return () => ro.disconnect();
   }, []);
 
-  const measuresPerView = containerWidth >= 860 ? 3 : 2;
+  const measuresPerView = containerWidth >= 860 ? 3 : containerWidth >= 500 ? 2 : 1;
   const totalMeasures = song?.measures.length ?? 0;
 
   // Page-chunked rolling window so the notation flips cleanly on chunk boundaries

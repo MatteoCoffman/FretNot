@@ -47,10 +47,10 @@ export function AppShell({ children }: AppShellProps) {
   const initial = (user?.displayName || user?.email || "U").charAt(0).toUpperCase();
 
   return (
-    <div className="mx-auto flex min-h-screen w-full max-w-[1440px] flex-col gap-4 px-3 py-4 sm:px-6 lg:px-8">
+    <div className="mx-auto flex min-h-screen w-full max-w-[1440px] flex-col gap-3 px-3 py-3 sm:gap-4 sm:px-6 sm:py-4 lg:px-8">
       {/* Top Studio Header */}
-      <header className="flex flex-col gap-3 border-b border-[var(--line)] pb-4">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+      <header className="flex flex-col gap-2.5 border-b border-[var(--line)] pb-3 sm:gap-3 sm:pb-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 sm:gap-4">
           <div className="flex items-baseline gap-3">
             <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--ivory)] m-0">
               Fret<span className="text-[var(--brass)]">Not</span>
@@ -60,11 +60,11 @@ export function AppShell({ children }: AppShellProps) {
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
-            {/* Primary Tool Navigation */}
+          <div className="flex items-center gap-2.5">
+            {/* Desktop & Tablet Primary Navigation (hidden on <sm phones where bottom bar takes over) */}
             <nav
               aria-label="Primary tools"
-              className="flex flex-wrap items-center gap-1 rounded-2xl border border-[var(--line)] bg-[var(--panel)] p-1"
+              className="hidden sm:flex sm:flex-wrap sm:items-center gap-1 rounded-2xl border border-[var(--line)] bg-[var(--panel)] p-1"
             >
               {NAV_TABS.map((tab) => {
                 const Icon = tab.icon;
@@ -76,13 +76,13 @@ export function AppShell({ children }: AppShellProps) {
                     role="tab"
                     aria-selected={isActive}
                     onClick={() => setActiveTab(tab.id)}
-                    className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold transition cursor-pointer ${
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs md:text-sm font-semibold transition cursor-pointer ${
                       isActive
                         ? "bg-gradient-to-b from-[#e4c79a] to-[#c9a36a] text-[#1a130c] shadow-sm"
                         : "text-[var(--ivory-muted)] hover:bg-white/5 hover:text-[var(--ivory)]"
                     }`}
                   >
-                    <Icon className="h-4 w-4" />
+                    <Icon className="h-4 w-4 shrink-0" />
                     <span className="hidden md:inline">{tab.label}</span>
                     <span className="md:hidden">{tab.shortLabel}</span>
                   </button>
@@ -121,7 +121,7 @@ export function AppShell({ children }: AppShellProps) {
                   type="button"
                   data-testid="header-sign-in-btn"
                   onClick={() => openAuthModal()}
-                  className="inline-flex items-center gap-1.5 rounded-2xl border border-[var(--line-strong)] bg-[var(--panel)] px-3.5 py-2 text-xs font-semibold text-[var(--ivory)] transition hover:border-[var(--brass)] hover:text-[var(--ember)] cursor-pointer"
+                  className="inline-flex items-center gap-1.5 rounded-2xl border border-[var(--line-strong)] bg-[var(--panel)] px-3 py-1.5 sm:px-3.5 sm:py-2 text-xs font-semibold text-[var(--ivory)] transition hover:border-[var(--brass)] hover:text-[var(--ember)] cursor-pointer"
                 >
                   <LogIn className="h-3.5 w-3.5 text-[var(--brass)]" />
                   <span>Sign In</span>
@@ -133,8 +133,37 @@ export function AppShell({ children }: AppShellProps) {
         <MidiStatusBar />
       </header>
 
-      {/* Main Feature Content */}
-      <main className="flex-1 pb-8">{children}</main>
+      {/* Main Feature Content (extra bottom padding on mobile for sticky tab bar) */}
+      <main className="flex-1 pb-24 sm:pb-8">{children}</main>
+
+      {/* Mobile Sticky Bottom Tab Bar (phones < sm only; never shown on desktop/tablet) */}
+      <nav
+        aria-label="Mobile navigation"
+        className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 gap-1 border-t border-[var(--line-strong)] bg-[#110e0b]/95 px-2 pt-1.5 pb-[max(0.5rem,env(safe-area-inset-bottom))] backdrop-blur-md shadow-[0_-8px_24px_rgba(0,0,0,0.5)] sm:hidden"
+      >
+        {NAV_TABS.map((tab) => {
+          const Icon = tab.icon;
+          const isActive = activeTab === tab.id;
+          return (
+            <button
+              key={`mobile-${tab.id}`}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              onClick={() => setActiveTab(tab.id)}
+              style={{ WebkitTapHighlightColor: "transparent" }}
+              className={`flex flex-col items-center justify-center gap-0.5 rounded-xl py-1.5 text-[10px] font-semibold transition ${
+                isActive
+                  ? "bg-gradient-to-b from-[#e4c79a] to-[#c9a36a] text-[#1a130c] shadow-sm"
+                  : "text-[var(--ivory-muted)] active:bg-white/10"
+              }`}
+            >
+              <Icon className="h-4 w-4 shrink-0" />
+              <span className="truncate">{tab.shortLabel}</span>
+            </button>
+          );
+        })}
+      </nav>
 
       {/* Non-Mandatory Sign-In / Sign-Up Modal */}
       <AuthModal />

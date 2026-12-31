@@ -66,6 +66,10 @@ export function Fretboard({
         </div>
       </div>
 
+      <div className="mb-1.5 flex items-center justify-between text-[11px] text-[var(--ivory-muted)]/75 md:hidden">
+        <span>← Swipe fretboard horizontally to reach frets 1–15 →</span>
+      </div>
+
       <div className="fretboard-scroll">
         <div className="fretboard-scale-wrap" ref={wrapRef}>
           <div className="fretboard-layout" ref={layoutRef}>
