@@ -4,18 +4,43 @@ export type HitRating = 'perfect' | 'great' | 'good' | 'miss' | 'wrong';
 export type NoteGradeState = 'pending' | 'perfect' | 'great' | 'good' | 'miss';
 export type PlayMode = 'rhythm' | 'wait';
 export type HandFilter = 'both' | 'RH' | 'LH';
+export type TimingStrictness = 'normal' | 'strict';
 
 export interface TimingWindows {
+  /** Early side (negative deltaMs) windows */
   perfectMs: number;
   greatMs: number;
   goodMs: number;
+  /** Late side (positive deltaMs) windows */
+  latePerfectMs: number;
+  lateGreatMs: number;
+  lateGoodMs: number;
+  /** Grace tail after lateGoodMs where tapping a just-missed note is NOT flagged as an extra WRONG NOTE */
+  missGraceMs: number;
 }
 
-export const DEFAULT_TIMING_WINDOWS: TimingWindows = {
-  perfectMs: 45,
-  greatMs: 90,
-  goodMs: 140,
+export const TIMING_WINDOW_PRESETS: Record<TimingStrictness, TimingWindows> = {
+  normal: {
+    perfectMs: 45,
+    greatMs: 90,
+    goodMs: 140,
+    latePerfectMs: 60,
+    lateGreatMs: 125,
+    lateGoodMs: 220,
+    missGraceMs: 140,
+  },
+  strict: {
+    perfectMs: 45,
+    greatMs: 90,
+    goodMs: 140,
+    latePerfectMs: 45,
+    lateGreatMs: 90,
+    lateGoodMs: 140,
+    missGraceMs: 120,
+  },
 };
+
+export const DEFAULT_TIMING_WINDOWS: TimingWindows = TIMING_WINDOW_PRESETS.normal;
 
 export interface HitEvent {
   rating: HitRating;
@@ -78,6 +103,7 @@ export interface ScoreTelemetry {
 }
 
 export interface RhythmScorerOptions {
+  strictness?: TimingStrictness;
   windows?: Partial<TimingWindows>;
   latencyOffsetMs?: number;
   songTitle?: string;
@@ -114,6 +140,7 @@ export class RhythmScorer {
 
   private targetNotes: SongNote[] = [];
   private noteStates = new Map<string, NoteGradeState>();
+  private lateMissAcknowledgedIds = new Set<string>();
   private measureStats = new Map<number, InternalMeasureAccum>();
 
   private score = 0;
@@ -129,8 +156,9 @@ export class RhythmScorer {
   private lastHit: HitEvent | null = null;
 
   constructor(targetNotes: SongNote[], options: RhythmScorerOptions = {}) {
+    const basePreset = TIMING_WINDOW_PRESETS[options.strictness ?? 'normal'];
     this.windows = {
-      ...DEFAULT_TIMING_WINDOWS,
+      ...basePreset,
       ...options.windows,
     };
     this.latencyOffsetMs = options.latencyOffsetMs ?? 0;
@@ -139,6 +167,10 @@ export class RhythmScorer {
     this.handFilter = options.handFilter ?? 'both';
     this.tempoScale = options.tempoScale ?? 1;
     this.reset(targetNotes);
+  }
+
+  public setStrictness(strictness: TimingStrictness): void {
+    this.windows = { ...TIMING_WINDOW_PRESETS[strictness] };
   }
 
   public setLatencyOffsetMs(ms: number): void {
@@ -157,6 +189,7 @@ export class RhythmScorer {
       this.targetNotes = [...targetNotes].sort((a, b) => a.startSec - b.startSec || a.midi - b.midi);
     }
     this.noteStates.clear();
+    this.lateMissAcknowledgedIds.clear();
     this.measureStats.clear();
 
     for (const n of this.targetNotes) {
@@ -225,7 +258,8 @@ export class RhythmScorer {
     nowTimestamp = Date.now()
   ): HitEvent {
     const safeTempo = Math.max(0.2, tempoScale);
-    const maxWindowMs = this.windows.goodMs;
+    const earlyMaxMs = this.windows.goodMs;
+    const lateMaxMs = this.windows.lateGoodMs;
 
     let bestNote: SongNote | null = null;
     let bestDeltaMs = Number.POSITIVE_INFINITY;
@@ -238,20 +272,57 @@ export class RhythmScorer {
       const deltaMs = ((songTimeSec - note.startSec) * 1000) / safeTempo - this.latencyOffsetMs;
       const absDelta = Math.abs(deltaMs);
 
-      if (absDelta <= maxWindowMs) {
+      if (deltaMs >= -earlyMaxMs - 1e-6 && deltaMs <= lateMaxMs + 1e-6) {
         // Prefer closest note; break ties by earlier startSec (list is sorted)
         if (absDelta < bestAbsDelta - 0.5) {
           bestNote = note;
           bestDeltaMs = deltaMs;
           bestAbsDelta = absDelta;
         }
-      } else if (deltaMs < -maxWindowMs) {
-        // Future notes beyond the window — since notes are sorted by startSec, we can stop scanning
+      } else if (deltaMs < -earlyMaxMs - 1e-6) {
+        // Future notes beyond the early window — since notes are sorted by startSec, we can stop scanning
         break;
       }
     }
 
     if (!bestNote) {
+      // Check if this tap landed right after a same-pitch note expired into 'miss'
+      // so we don't double-penalize a slightly-too-late press with an extra WRONG NOTE.
+      const graceEndMs = lateMaxMs + this.windows.missGraceMs;
+      let justMissed: SongNote | null = null;
+      let justMissedDelta = 0;
+
+      for (const note of this.targetNotes) {
+        if (note.midi !== midi) continue;
+        if (this.noteStates.get(note.id) !== 'miss') continue;
+        if (this.lateMissAcknowledgedIds.has(note.id)) continue;
+
+        const deltaMs = ((songTimeSec - note.startSec) * 1000) / safeTempo - this.latencyOffsetMs;
+        if (deltaMs > lateMaxMs && deltaMs <= graceEndMs) {
+          justMissed = note;
+          justMissedDelta = deltaMs;
+        } else if (deltaMs < 0) {
+          break;
+        }
+      }
+
+      if (justMissed) {
+        this.lateMissAcknowledgedIds.add(justMissed.id);
+        this.combo = 0;
+        const event: HitEvent = {
+          rating: 'miss',
+          midi,
+          noteId: justMissed.id,
+          measure: justMissed.measure,
+          deltaMs: Math.round(justMissedDelta),
+          scoreDelta: 0,
+          combo: 0,
+          timestamp: nowTimestamp,
+        };
+        this.lastHit = event;
+        return event;
+      }
+
       this.combo = 0;
       this.wrongNoteCount += 1;
       const measure = this.findCurrentMeasure(songTimeSec);
@@ -270,11 +341,14 @@ export class RhythmScorer {
       return event;
     }
 
+    const perfectLimit = bestDeltaMs < 0 ? this.windows.perfectMs : this.windows.latePerfectMs;
+    const greatLimit = bestDeltaMs < 0 ? this.windows.greatMs : this.windows.lateGreatMs;
+
     let rating: 'perfect' | 'great' | 'good';
-    if (bestAbsDelta <= this.windows.perfectMs) {
+    if (bestAbsDelta <= perfectLimit + 1e-6) {
       rating = 'perfect';
       this.perfectCount += 1;
-    } else if (bestAbsDelta <= this.windows.greatMs) {
+    } else if (bestAbsDelta <= greatLimit + 1e-6) {
       rating = 'great';
       this.greatCount += 1;
     } else {
@@ -375,7 +449,7 @@ export class RhythmScorer {
     for (const note of this.targetNotes) {
       if (this.noteStates.get(note.id) !== 'pending') continue;
       const deltaMs = ((currentSongTimeSec - note.startSec) * 1000) / safeTempo - this.latencyOffsetMs;
-      if (deltaMs > this.windows.goodMs) {
+      if (deltaMs > this.windows.lateGoodMs) {
         this.noteStates.set(note.id, 'miss');
         this.missCount += 1;
         this.combo = 0;

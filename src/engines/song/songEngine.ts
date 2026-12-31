@@ -18,6 +18,7 @@ import {
   type PlayMode,
   type ScoreSnapshot,
   type ScoreTelemetry,
+  type TimingStrictness,
 } from './rhythmScorer';
 
 export type TransportStatus = 'idle' | 'playing' | 'paused' | 'finished';
@@ -36,6 +37,7 @@ export interface SongEngineState {
   currentTimeSec: number;
   currentMeasure: number;
   mode: PlayMode;
+  timingStrictness: TimingStrictness;
   handFilter: HandFilter;
   tempoScale: number; // 0.4 .. 1.2
   demoListen: boolean; // Auto-play all hands as preview
@@ -76,6 +78,7 @@ export class SongEngine {
   private song: ParsedSong | null = null;
   private status: TransportStatus = 'idle';
   private mode: PlayMode = 'rhythm';
+  private timingStrictness: TimingStrictness = 'normal';
   private handFilter: HandFilter = 'both';
   private tempoScale = 1.0;
   private demoListen = false;
@@ -172,6 +175,13 @@ export class SongEngine {
       this.releaseWaitPause();
     }
     this.scorer?.setContext({ mode });
+    this.emit(true);
+  }
+
+  public setTimingStrictness(strictness: TimingStrictness): void {
+    if (this.timingStrictness === strictness) return;
+    this.timingStrictness = strictness;
+    this.scorer?.setStrictness(strictness);
     this.emit(true);
   }
 
@@ -345,6 +355,7 @@ export class SongEngine {
       currentTimeSec: this.getCurrentTimeSec(),
       currentMeasure: this.computeCurrentMeasure(this.getCurrentTimeSec()),
       mode: this.mode,
+      timingStrictness: this.timingStrictness,
       handFilter: this.handFilter,
       tempoScale: this.tempoScale,
       demoListen: this.demoListen,
@@ -430,6 +441,7 @@ export class SongEngine {
     this.targetNotes = this.song.notes.filter((n) => this.isTargetNote(n));
     if (resetScore || !this.scorer) {
       this.scorer = new RhythmScorer(this.targetNotes, {
+        strictness: this.timingStrictness,
         songTitle: this.song.title,
         mode: this.mode,
         handFilter: this.handFilter,
@@ -448,6 +460,7 @@ export class SongEngine {
     );
     this.targetNotes = activeTargets;
     this.scorer = new RhythmScorer(activeTargets, {
+      strictness: this.timingStrictness,
       songTitle: this.song.title,
       mode: this.mode,
       handFilter: this.handFilter,

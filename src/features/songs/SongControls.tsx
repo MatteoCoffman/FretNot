@@ -13,7 +13,7 @@ import {
   Columns2,
   BarChart3,
 } from 'lucide-react';
-import type { HandFilter, PlayMode } from '../../engines/song/rhythmScorer';
+import type { HandFilter, PlayMode, TimingStrictness } from '../../engines/song/rhythmScorer';
 import type { SongEngineState } from '../../engines/song/songEngine';
 
 export type SongDisplayMode = 'falling' | 'split' | 'sheet';
@@ -26,6 +26,7 @@ interface SongControlsProps {
   onRestart: () => void;
   onSeek: (sec: number) => void;
   onModeChange: (mode: PlayMode) => void;
+  onTimingStrictnessChange: (strictness: TimingStrictness) => void;
   onHandChange: (hand: HandFilter) => void;
   onTempoChange: (scale: number) => void;
   onToggleDemoListen: () => void;
@@ -47,6 +48,7 @@ export const SongControls: React.FC<SongControlsProps> = ({
   onRestart,
   onSeek,
   onModeChange,
+  onTimingStrictnessChange,
   onHandChange,
   onTempoChange,
   onToggleDemoListen,
@@ -58,6 +60,7 @@ export const SongControls: React.FC<SongControlsProps> = ({
     currentTimeSec,
     currentMeasure,
     mode,
+    timingStrictness,
     handFilter,
     tempoScale,
     demoListen,
@@ -198,6 +201,41 @@ export const SongControls: React.FC<SongControlsProps> = ({
             <span>Wait</span>
           </button>
         </div>
+
+        {/* Timing Window Strictness (Rhythm Mode) */}
+        {mode === 'rhythm' && (
+          <div
+            role="group"
+            aria-label="Rhythm timing strictness"
+            className="flex items-center rounded-xl border border-white/10 bg-[#0e0c0a] p-1"
+            title="Normal widens only late windows (-140ms early / +220ms late). Strict uses symmetric ±140ms windows."
+          >
+            <button
+              type="button"
+              aria-pressed={timingStrictness === 'normal'}
+              onClick={() => onTimingStrictnessChange('normal')}
+              className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+                timingStrictness === 'normal'
+                  ? 'bg-purple-500/25 text-purple-200 shadow-inner'
+                  : 'text-stone-400 hover:text-stone-200'
+              }`}
+            >
+              Normal
+            </button>
+            <button
+              type="button"
+              aria-pressed={timingStrictness === 'strict'}
+              onClick={() => onTimingStrictnessChange('strict')}
+              className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+                timingStrictness === 'strict'
+                  ? 'bg-rose-500/25 text-rose-200 shadow-inner'
+                  : 'text-stone-400 hover:text-stone-200'
+              }`}
+            >
+              Strict
+            </button>
+          </div>
+        )}
       </div>
 
       {/* Row 2: Hand Selector, Tempo Slider, A-B Loop, Demo Listen */}

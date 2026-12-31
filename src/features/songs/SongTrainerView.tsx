@@ -69,7 +69,7 @@ function formatHitBadge(engineState: SongEngineState): {
     case 'good':
       return {
         text: `GOOD${msText}`,
-        className: 'border-amber-400/50 bg-amber-500/20 text-amber-200',
+        className: 'border-purple-400/50 bg-purple-500/20 text-purple-200',
       };
     case 'miss':
       return {
@@ -694,6 +694,7 @@ export function SongTrainerView() {
         }}
         onSeek={(sec) => songEngine.seekToTime(sec)}
         onModeChange={(mode) => songEngine.setMode(mode)}
+        onTimingStrictnessChange={(strictness) => songEngine.setTimingStrictness(strictness)}
         onHandChange={(hand) => songEngine.setHandFilter(hand)}
         onTempoChange={(scale) => songEngine.setTempoScale(scale)}
         onToggleDemoListen={() => songEngine.setDemoListen(!engineState.demoListen)}
@@ -834,7 +835,7 @@ export function SongTrainerView() {
             <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#0e0c0a] px-4 py-2.5 font-mono text-xs">
               <span className="text-emerald-300">Perfect: {telemetry.perfectCount}</span>
               <span className="text-sky-300">Great: {telemetry.greatCount}</span>
-              <span className="text-amber-300">Good: {telemetry.goodCount}</span>
+              <span className="text-purple-300">Good: {telemetry.goodCount}</span>
               <span className="text-rose-400">Miss: {telemetry.missCount}</span>
               <span className="text-rose-300">Wrong: {telemetry.wrongNoteCount}</span>
             </div>

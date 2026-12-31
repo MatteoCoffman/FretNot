@@ -151,7 +151,7 @@ function getRatingColor(rating: string): string {
     case 'great':
       return '#38bdf8';
     case 'good':
-      return '#fbbf24';
+      return '#c084fc';
     case 'miss':
       return '#f87171';
     case 'wrong':
@@ -467,8 +467,8 @@ export const FallingNotesCanvas: React.FC<FallingNotesCanvasProps> = ({
                   barGrad.addColorStop(0, '#0284c7');
                   barGrad.addColorStop(1, '#7dd3fc');
                 } else if (gradeState === 'good') {
-                  barGrad.addColorStop(0, '#d97706');
-                  barGrad.addColorStop(1, '#fde68a');
+                  barGrad.addColorStop(0, '#9333ea');
+                  barGrad.addColorStop(1, '#d8b4fe');
                 } else {
                   barGrad.addColorStop(0, palette.fill);
                   barGrad.addColorStop(1, palette.topFill);
@@ -480,7 +480,11 @@ export const FallingNotesCanvas: React.FC<FallingNotesCanvasProps> = ({
 
                 // Crisp rim highlight
                 ctx.lineWidth = isWaitHighlight ? 2 : 1;
-                ctx.strokeStyle = isWaitHighlight ? '#ffffff' : palette.border;
+                ctx.strokeStyle = isWaitHighlight
+                  ? '#ffffff'
+                  : gradeState === 'good'
+                    ? '#e9d5ff'
+                    : palette.border;
                 ctx.stroke();
 
                 // Note name label inside bar when tall & wide enough
