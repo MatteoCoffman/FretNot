@@ -1,16 +1,19 @@
+@import "tailwindcss";
+
 :root {
   --ink: #0c0a08;
   --ink-soft: #161310;
   --panel: #1b1713;
   --panel-raised: #221d18;
-  --line: rgba(232, 214, 186, 0.12);
-  --line-strong: rgba(232, 214, 186, 0.22);
+  --line: rgba(232, 214, 186, 0.13);
+  --line-strong: rgba(232, 214, 186, 0.24);
   --ivory: #f6efe4;
   --ivory-muted: #c9bba8;
   --brass: #d4b483;
   --brass-deep: #b8925a;
   --copper: #c4784a;
   --ember: #e8c27a;
+
   color-scheme: dark;
   font-family: Outfit, "Avenir Next", "Segoe UI", system-ui, sans-serif;
   line-height: 1.5;
@@ -20,7 +23,7 @@
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   background:
-    radial-gradient(1200px 700px at 8% -10%, rgba(196, 120, 74, 0.16), transparent 55%),
+    radial-gradient(1200px 700px at 8% -10%, rgba(196, 120, 74, 0.15), transparent 55%),
     radial-gradient(900px 520px at 92% 0%, rgba(212, 180, 131, 0.1), transparent 50%),
     linear-gradient(180deg, #14110e 0%, var(--ink) 42%, #090807 100%);
 }
@@ -33,6 +36,7 @@
 
 html {
   overflow-x: hidden;
+  background-color: var(--ink);
 }
 
 body {
@@ -50,7 +54,7 @@ body::before {
   inset: 0;
   pointer-events: none;
   z-index: 0;
-  opacity: 0.045;
+  opacity: 0.04;
   background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
 }
 
@@ -62,6 +66,14 @@ body::before {
   max-width: 100%;
 }
 
+.font-display {
+  font-family: Fraunces, "Iowan Old Style", Georgia, serif;
+}
+
+.font-mono-tech {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
 :focus-visible {
   outline: 2px solid var(--brass);
   outline-offset: 2px;
@@ -71,3 +83,42 @@ body::before {
   background: rgba(212, 180, 131, 0.35);
   color: var(--ivory);
 }
+
+/* Shared chord-tone role text & swatch classes (FretNot-consistent palette) */
+.tone-role-text--root { color: #86efac; }
+.tone-role-text--secondMajor { color: #fef9c3; }
+.tone-role-text--secondMinor { color: #facc15; }
+.tone-role-text--thirdMajor { color: #fbbf24; }
+.tone-role-text--thirdMinor { color: #fdba74; }
+.tone-role-text--fourth { color: #94a3b8; }
+.tone-role-text--fifth { color: #d8b4fe; }
+.tone-role-text--sixthMinor { color: #e879f9; }
+.tone-role-text--sixthMajor { color: #f9a8d4; }
+.tone-role-text--seventhMajor { color: #67e8f9; }
+.tone-role-text--seventhMinor { color: #38bdf8; }
+.tone-role-text--ninthMajor { color: #fb7185; }
+.tone-role-text--ninthMinor { color: #db2777; }
+.tone-role-text--eleventh { color: #bef264; }
+.tone-role-text--thirteenthMajor { color: #c4b5fd; }
+.tone-role-text--thirteenthMinor { color: #f0abfc; }
+.tone-role-text--suspension { color: #94a3b8; }
+.tone-role-text--extension { color: #64748b; }
+
+.note-dot--root { background: radial-gradient(circle at 32% 28%, #fff, #4ade80 72%); }
+.note-dot--secondMajor { background: radial-gradient(circle at 32% 28%, #fff, #fde047 72%); }
+.note-dot--secondMinor { background: radial-gradient(circle at 32% 28%, #fff, #eab308 72%); }
+.note-dot--thirdMajor { background: radial-gradient(circle at 32% 28%, #fff, #f59e0b 72%); }
+.note-dot--thirdMinor { background: radial-gradient(circle at 32% 28%, #fff, #ea580c 72%); }
+.note-dot--fourth { background: radial-gradient(circle at 32% 28%, #fff, #94a3b8 72%); }
+.note-dot--fifth { background: radial-gradient(circle at 32% 28%, #fff, #c084fc 72%); }
+.note-dot--sixthMinor { background: radial-gradient(circle at 32% 28%, #fff, #d946ef 72%); }
+.note-dot--sixthMajor { background: radial-gradient(circle at 32% 28%, #fff, #f472b6 72%); }
+.note-dot--seventhMajor { background: radial-gradient(circle at 32% 28%, #fff, #06b6d4 72%); }
+.note-dot--seventhMinor { background: radial-gradient(circle at 32% 28%, #fff, #0284c7 72%); }
+.note-dot--ninthMajor { background: radial-gradient(circle at 32% 28%, #fff, #f43f5e 72%); }
+.note-dot--ninthMinor { background: radial-gradient(circle at 32% 28%, #fff, #be185d 72%); }
+.note-dot--eleventh { background: radial-gradient(circle at 32% 28%, #fff, #84cc16 72%); }
+.note-dot--thirteenthMajor { background: radial-gradient(circle at 32% 28%, #fff, #8b5cf6 72%); }
+.note-dot--thirteenthMinor { background: radial-gradient(circle at 32% 28%, #fff, #c026d3 72%); }
+.note-dot--suspension { background: radial-gradient(circle at 32% 28%, #fff, #64748b 72%); }
+.note-dot--extension { background: radial-gradient(circle at 32% 28%, #fff, #475569 72%); }

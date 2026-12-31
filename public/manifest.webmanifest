@@ -1,0 +1,10 @@
+{
+  "name": "FretNot",
+  "short_name": "FretNot",
+  "description": "Interactive MIDI Piano Studio, Song Trainer, Theory Quizzer, Guitar Studio, and AI Music Coach.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0c0a08",
+  "theme_color": "#0c0a08",
+  "icons": []
+}

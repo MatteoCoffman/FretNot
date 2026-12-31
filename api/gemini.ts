@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 
-const DEFAULT_MODEL = "gemini-3.5-flash";
+const DEFAULT_MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash";
 const ALLOWED_ORIGIN = process.env.CORS_ORIGIN ?? "*";
 
 function applyCors(res: VercelResponse) {
@@ -68,7 +68,7 @@ export default async function handler(
       model,
       hint:
         upstream.status === 404
-          ? "Model not found — check GEMINI_MODEL or use gemini-3.5-flash."
+          ? `Model not found — check GEMINI_MODEL or use ${DEFAULT_MODEL}.`
           : upstream.status === 429
             ? "Quota or rate limit exceeded"
             : undefined,
@@ -84,4 +84,3 @@ export default async function handler(
 
   return res.status(200).json({ text });
 }
-

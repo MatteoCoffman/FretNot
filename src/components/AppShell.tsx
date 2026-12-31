@@ -1,0 +1,143 @@
+import type { ReactNode } from "react";
+import {
+  GraduationCap,
+  Guitar,
+  LogIn,
+  LogOut,
+  Music,
+  Piano,
+  Sparkles,
+} from "lucide-react";
+import { authService } from "../engines/auth/authService";
+import { useAppStore, type TabId } from "../store/useAppStore";
+import { useAuthStore } from "../store/useAuthStore";
+import { AuthModal } from "./AuthModal";
+import { MidiStatusBar } from "./MidiStatusBar";
+
+const NAV_TABS: Array<{
+  id: TabId;
+  label: string;
+  shortLabel: string;
+  icon: typeof Piano;
+}> = [
+  { id: "piano", label: "Piano Studio", shortLabel: "Piano", icon: Piano },
+  { id: "songs", label: "Song Trainer", shortLabel: "Songs", icon: Music },
+  {
+    id: "quizzer",
+    label: "Theory Quizzer",
+    shortLabel: "Quizzer",
+    icon: GraduationCap,
+  },
+  { id: "fretnot", label: "Guitar Studio", shortLabel: "Guitar", icon: Guitar },
+  { id: "coach", label: "AI Coach", shortLabel: "Coach", icon: Sparkles },
+];
+
+export interface AppShellProps {
+  children: ReactNode;
+}
+
+export function AppShell({ children }: AppShellProps) {
+  const activeTab = useAppStore((s) => s.activeTab);
+  const setActiveTab = useAppStore((s) => s.setActiveTab);
+
+  const user = useAuthStore((s) => s.user);
+  const authLoading = useAuthStore((s) => s.authLoading);
+  const openAuthModal = useAuthStore((s) => s.openAuthModal);
+
+  const initial = (user?.displayName || user?.email || "U").charAt(0).toUpperCase();
+
+  return (
+    <div className="mx-auto flex min-h-screen w-full max-w-[1440px] flex-col gap-4 px-3 py-4 sm:px-6 lg:px-8">
+      {/* Top Studio Header */}
+      <header className="flex flex-col gap-3 border-b border-[var(--line)] pb-4">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-baseline gap-3">
+            <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-[var(--ivory)] m-0">
+              Fret<span className="text-[var(--brass)]">Not</span>
+            </h1>
+            <span className="hidden sm:inline-block text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--ivory-muted)]/75">
+              Piano, Guitar &amp; Theory Studio
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            {/* Primary Tool Navigation */}
+            <nav
+              aria-label="Primary tools"
+              className="flex flex-wrap items-center gap-1 rounded-2xl border border-[var(--line)] bg-[var(--panel)] p-1"
+            >
+              {NAV_TABS.map((tab) => {
+                const Icon = tab.icon;
+                const isActive = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={isActive}
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs sm:text-sm font-semibold transition cursor-pointer ${
+                      isActive
+                        ? "bg-gradient-to-b from-[#e4c79a] to-[#c9a36a] text-[#1a130c] shadow-sm"
+                        : "text-[var(--ivory-muted)] hover:bg-white/5 hover:text-[var(--ivory)]"
+                    }`}
+                  >
+                    <Icon className="h-4 w-4" />
+                    <span className="hidden md:inline">{tab.label}</span>
+                    <span className="md:hidden">{tab.shortLabel}</span>
+                  </button>
+                );
+              })}
+            </nav>
+
+            {/* Optional Account Pill */}
+            {!authLoading &&
+              (user ? (
+                <div className="inline-flex items-center gap-2 rounded-2xl border border-[var(--line)] bg-[var(--panel)] px-2.5 py-1.5 text-xs">
+                  <span
+                    aria-hidden="true"
+                    className="flex h-6 w-6 items-center justify-center rounded-full bg-amber-400/20 font-semibold text-amber-200"
+                  >
+                    {initial}
+                  </span>
+                  <span
+                    title={user.email}
+                    className="hidden max-w-[120px] truncate font-medium text-[var(--ivory)] sm:inline"
+                  >
+                    {user.displayName}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => void authService.signOut()}
+                    title="Sign out"
+                    className="inline-flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2 py-1 text-[11px] font-medium text-[var(--ivory-muted)] transition hover:border-rose-400/40 hover:text-rose-200 cursor-pointer"
+                  >
+                    <LogOut className="h-3 w-3" />
+                    <span className="hidden sm:inline">Sign Out</span>
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  data-testid="header-sign-in-btn"
+                  onClick={() => openAuthModal()}
+                  className="inline-flex items-center gap-1.5 rounded-2xl border border-[var(--line-strong)] bg-[var(--panel)] px-3.5 py-2 text-xs font-semibold text-[var(--ivory)] transition hover:border-[var(--brass)] hover:text-[var(--ember)] cursor-pointer"
+                >
+                  <LogIn className="h-3.5 w-3.5 text-[var(--brass)]" />
+                  <span>Sign In</span>
+                </button>
+              ))}
+          </div>
+        </div>
+
+        <MidiStatusBar />
+      </header>
+
+      {/* Main Feature Content */}
+      <main className="flex-1 pb-8">{children}</main>
+
+      {/* Non-Mandatory Sign-In / Sign-Up Modal */}
+      <AuthModal />
+    </div>
+  );
+}

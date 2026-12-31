@@ -1,0 +1,723 @@
+import { Soundfont, SplendidGrandPiano } from "smplr";
+import { useAppStore } from "../../store/useAppStore";
+import type { AudioChannel, AudioEngineAPI } from "./types";
+
+interface SynthVoice {
+  stop: (releaseSec?: number) => void;
+  sustained: boolean;
+}
+
+interface SmplrStopFn {
+  (): void;
+}
+
+function midiToFreq(midi: number): number {
+  return 440 * Math.pow(2, (midi - 69) / 12);
+}
+
+function normalizeVelocity(vel?: number): number {
+  if (vel === undefined || !Number.isFinite(vel)) return 0.8;
+  if (vel <= 0) return 0;
+  if (vel <= 1) return vel;
+  return Math.min(1, vel / 127);
+}
+
+function velocityToMidiByte(vel?: number): number {
+  const norm = normalizeVelocity(vel);
+  return Math.max(1, Math.min(127, Math.round(norm * 127)));
+}
+
+/**
+ * Generates an in-tune Karplus-Strong plucked acoustic guitar string AudioBuffer.
+ * Uses fractional-delay interpolation compensated for the 0.5-sample averaging filter
+ * delay so intonation stays accurate up to high guitar frets.
+ */
+function createPluckedStringBuffer(
+  ctx: AudioContext,
+  freq: number,
+  velNorm: number,
+  totalSec: number
+): AudioBuffer {
+  const sampleRate = ctx.sampleRate;
+  const length = Math.max(1, Math.floor(sampleRate * totalSec));
+  const buffer = ctx.createBuffer(1, length, sampleRate);
+  const data = buffer.getChannelData(0);
+
+  // Compensate for 0.5-sample phase delay of the two-point averaging filter
+  const exactPeriod = Math.max(4, sampleRate / freq - 0.5);
+  const delayLen = Math.ceil(exactPeriod) + 2;
+  const ring = new Float32Array(delayLen);
+
+  // Warm finger/pick pluck excitation: filtered white noise blended with soft fundamental
+  let noiseLp = 0;
+  const brightness = 0.28 + velNorm * 0.48;
+  const initSamples = Math.min(delayLen, Math.ceil(exactPeriod));
+  for (let i = 0; i < initSamples; i++) {
+    const white = Math.random() * 2 - 1;
+    noiseLp = noiseLp + brightness * (white - noiseLp);
+    const fundamental = Math.sin((2 * Math.PI * i) / exactPeriod) * 0.3;
+    // Slight pluck position comb-like shaping for acoustic guitar warmth
+    ring[i] = (noiseLp * 0.78 + fundamental) * (0.65 + velNorm * 0.35);
+  }
+
+  // Frequency-aware string damping: lower strings sustain longer, higher frets decay faster
+  const damping = Math.min(0.9972, Math.max(0.988, 0.9966 - (freq - 82) * 0.0000055));
+  let writeIdx = initSamples % delayLen;
+  let prevOut = 0;
+
+  for (let n = 0; n < length; n++) {
+    if (n < initSamples) {
+      // Initial pluck burst with gentle 2ms fade-in to prevent digital click
+      const attack = Math.min(1, n / Math.max(1, sampleRate * 0.002));
+      const val = ring[n] * attack;
+      data[n] = val;
+      prevOut = val;
+      continue;
+    }
+
+    let readPos = writeIdx - exactPeriod;
+    while (readPos < 0) readPos += delayLen;
+    const idx0 = Math.floor(readPos) % delayLen;
+    const idx1 = (idx0 + 1) % delayLen;
+    const frac = readPos - Math.floor(readPos);
+
+    const delayed = ring[idx0] * (1 - frac) + ring[idx1] * frac;
+    const filtered = 0.5 * (delayed + prevOut) * damping;
+    prevOut = filtered;
+
+    ring[writeIdx] = filtered;
+    writeIdx = (writeIdx + 1) % delayLen;
+    data[n] = filtered;
+  }
+
+  return buffer;
+}
+
+export class WebAudioEngine implements AudioEngineAPI {
+  private ctx: AudioContext | null = null;
+  private masterGain: GainNode | null = null;
+  private piano: SplendidGrandPiano | null = null;
+  private pianoLoaded = false;
+  private pianoLoading = false;
+  private pianoLoadPromise: Promise<void> | null = null;
+  private guitar: Soundfont | null = null;
+  private guitarLoaded = false;
+  private guitarLoading = false;
+  private guitarLoadPromise: Promise<void> | null = null;
+  private ready = false;
+  private volume = 0.85;
+  private muted = false;
+  private sustainDown = false;
+
+  // Active voices keyed by `${channel}:${midi}`
+  private activeSynthVoices = new Map<string, SynthVoice>();
+  private activeSmplrStops = new Map<string, { stop: SmplrStopFn; sustained: boolean }>();
+
+  // Metronome scheduler state
+  private metronomeTimer: ReturnType<typeof setInterval> | null = null;
+  private metronomeBpm = 90;
+  private metronomeBeat = 0;
+  private nextMetroTime = 0;
+
+  private ensureAudioContext(): AudioContext | null {
+    if (typeof window === "undefined") return null;
+
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext })
+        .webkitAudioContext;
+    if (!AudioCtx) return null;
+
+    if (!this.ctx) {
+      this.ctx = new AudioCtx();
+      this.masterGain = this.ctx.createGain();
+      this.masterGain.gain.value = this.muted ? 0 : this.volume;
+      this.masterGain.connect(this.ctx.destination);
+    }
+
+    return this.ctx;
+  }
+
+  private ensurePianoInstrumentLoading(): void {
+    if (this.piano || this.pianoLoading || !this.ctx || !this.masterGain) {
+      return;
+    }
+    this.pianoLoading = true;
+    try {
+      const piano = new SplendidGrandPiano(this.ctx, {
+        destination: this.masterGain,
+        decayTime: 0.5,
+      });
+      this.piano = piano;
+      this.pianoLoadPromise = piano.load
+        .then(() => {
+          this.pianoLoaded = true;
+          this.pianoLoading = false;
+        })
+        .catch(() => {
+          this.pianoLoaded = false;
+          this.pianoLoading = false;
+        });
+    } catch {
+      this.pianoLoading = false;
+    }
+  }
+
+  private ensureGuitarInstrumentLoading(): void {
+    if (this.guitar || this.guitarLoading || !this.ctx || !this.masterGain) {
+      return;
+    }
+    this.guitarLoading = true;
+    try {
+      const guitar = new Soundfont(this.ctx, {
+        instrument: "acoustic_guitar_nylon",
+        destination: this.masterGain,
+      });
+      this.guitar = guitar;
+      this.guitarLoadPromise = guitar.load
+        .then(() => {
+          this.guitarLoaded = true;
+          this.guitarLoading = false;
+        })
+        .catch(() => {
+          this.guitarLoaded = false;
+          this.guitarLoading = false;
+        });
+    } catch {
+      this.guitarLoading = false;
+    }
+  }
+
+  /**
+   * Eagerly create the AudioContext (suspended) and start fetching/decoding
+   * both SplendidGrandPiano and acoustic_guitar_nylon Soundfont samples on page
+   * load so the very first note played already uses the real sampled tone.
+   */
+  preload(): void {
+    const ctx = this.ensureAudioContext();
+    if (!ctx) return;
+    this.ensurePianoInstrumentLoading();
+    this.ensureGuitarInstrumentLoading();
+  }
+
+  async init(): Promise<void> {
+    const ctx = this.ensureAudioContext();
+    if (!ctx) return;
+
+    this.ensurePianoInstrumentLoading();
+    this.ensureGuitarInstrumentLoading();
+
+    if (ctx.state === "suspended") {
+      try {
+        await ctx.resume();
+      } catch {
+        // Autoplay policy may wait for user gesture
+      }
+    }
+
+    this.ready = ctx.state === "running";
+    if (this.ready) {
+      useAppStore.getState().setAudioReady(true);
+    }
+
+    // If samples are still finishing decode (e.g. instant click right after reload),
+    // wait briefly so async callers (like FretNot click) get the real sampled tone
+    // without ever blocking if offline.
+    const pendingLoads: Promise<void>[] = [];
+    if (!this.pianoLoaded && this.pianoLoadPromise) {
+      pendingLoads.push(this.pianoLoadPromise);
+    }
+    if (!this.guitarLoaded && this.guitarLoadPromise) {
+      pendingLoads.push(this.guitarLoadPromise);
+    }
+    if (pendingLoads.length > 0) {
+      await Promise.race([
+        Promise.allSettled(pendingLoads),
+        new Promise<void>((resolve) => setTimeout(resolve, 650)),
+      ]);
+    }
+  }
+
+  private ensureContextSync(): AudioContext | null {
+    if (typeof window === "undefined") return null;
+    if (!this.ctx) {
+      void this.init();
+    } else if (this.ctx.state === "suspended") {
+      void this.ctx.resume().then(() => {
+        this.ready = this.ctx?.state === "running";
+        if (this.ready) {
+          useAppStore.getState().setAudioReady(true);
+        }
+      });
+    }
+    return this.ctx;
+  }
+
+  isReady(): boolean {
+    return this.ready || (this.ctx !== null && this.ctx.state === "running");
+  }
+
+  isPianoSampleLoaded(): boolean {
+    return this.pianoLoaded;
+  }
+
+  isGuitarSampleLoaded(): boolean {
+    return this.guitarLoaded;
+  }
+
+  getCurrentTime(): number {
+    if (this.ctx) {
+      return this.ctx.currentTime;
+    }
+    return typeof performance !== "undefined" ? performance.now() / 1000 : Date.now() / 1000;
+  }
+
+  private voiceKey(midi: number, channel: AudioChannel): string {
+    return `${channel}:${midi}`;
+  }
+
+  private startFallbackSynth(
+    midi: number,
+    timeSec: number,
+    velNorm: number,
+    durationSec?: number
+  ): SynthVoice | null {
+    const ctx = this.ctx;
+    const dest = this.masterGain;
+    if (!ctx || !dest) return null;
+
+    const now = Math.max(ctx.currentTime, timeSec);
+    const freq = midiToFreq(midi);
+
+    const oscFundamental = ctx.createOscillator();
+    const oscHarmonic = ctx.createOscillator();
+    const oscWarmth = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const env = ctx.createGain();
+
+    oscFundamental.type = "triangle";
+    oscFundamental.frequency.setValueAtTime(freq, now);
+
+    oscHarmonic.type = "sine";
+    oscHarmonic.frequency.setValueAtTime(freq * 2, now);
+
+    oscWarmth.type = "sine";
+    oscWarmth.frequency.setValueAtTime(freq * 3, now);
+
+    const harmGain = ctx.createGain();
+    harmGain.gain.value = 0.22 * velNorm;
+    const warmthGain = ctx.createGain();
+    warmthGain.gain.value = 0.06 * velNorm;
+
+    filter.type = "lowpass";
+    const brightness = 900 + velNorm * 3800;
+    filter.frequency.setValueAtTime(Math.min(12000, brightness), now);
+    filter.frequency.exponentialRampToValueAtTime(
+      Math.max(420, freq * 2.2),
+      now + 1.4
+    );
+    filter.Q.value = 0.8;
+
+    const peakGain = Math.max(0.02, velNorm * 0.28);
+    env.gain.setValueAtTime(0.0001, now);
+    env.gain.linearRampToValueAtTime(peakGain, now + 0.008);
+    env.gain.exponentialRampToValueAtTime(peakGain * 0.45, now + 0.28);
+    env.gain.exponentialRampToValueAtTime(0.0008, now + 4.2);
+
+    oscFundamental.connect(filter);
+    oscHarmonic.connect(harmGain);
+    harmGain.connect(filter);
+    oscWarmth.connect(warmthGain);
+    warmthGain.connect(filter);
+    filter.connect(env);
+    env.connect(dest);
+
+    oscFundamental.start(now);
+    oscHarmonic.start(now);
+    oscWarmth.start(now);
+
+    let stopped = false;
+    const stop = (releaseSec = 0.22) => {
+      if (stopped) return;
+      stopped = true;
+      const t = ctx.currentTime;
+      try {
+        env.gain.cancelScheduledValues(t);
+        env.gain.setValueAtTime(Math.max(0.0001, env.gain.value), t);
+        env.gain.exponentialRampToValueAtTime(0.0001, t + releaseSec);
+        const endAt = t + releaseSec + 0.03;
+        oscFundamental.stop(endAt);
+        oscHarmonic.stop(endAt);
+        oscWarmth.stop(endAt);
+      } catch {
+        // Ignore already stopped oscillators
+      }
+    };
+
+    if (durationSec !== undefined && durationSec > 0) {
+      const releaseStart = now + durationSec;
+      const releaseDur = 0.24;
+      env.gain.setValueAtTime(Math.max(0.0001, peakGain * 0.35), releaseStart);
+      env.gain.exponentialRampToValueAtTime(0.0001, releaseStart + releaseDur);
+      const endAt = releaseStart + releaseDur + 0.03;
+      oscFundamental.stop(endAt);
+      oscHarmonic.stop(endAt);
+      oscWarmth.stop(endAt);
+      stopped = true;
+    }
+
+    return { stop, sustained: false };
+  }
+
+  private startFallbackGuitarPluck(
+    midi: number,
+    timeSec: number,
+    velNorm: number,
+    durationSec?: number
+  ): SynthVoice | null {
+    const ctx = this.ctx;
+    const dest = this.masterGain;
+    if (!ctx || !dest) return null;
+
+    const now = Math.max(ctx.currentTime, timeSec);
+    const freq = midiToFreq(midi);
+    const naturalRingSec = durationSec !== undefined ? Math.min(3.5, durationSec + 0.65) : 2.6;
+
+    const buffer = createPluckedStringBuffer(ctx, freq, velNorm, naturalRingSec);
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+
+    // Warm acoustic guitar body resonance (woody ~210 Hz bump) + gentle top-end rolloff
+    const bodyFilter = ctx.createBiquadFilter();
+    bodyFilter.type = "peaking";
+    bodyFilter.frequency.setValueAtTime(215, now);
+    bodyFilter.Q.setValueAtTime(1.4, now);
+    bodyFilter.gain.setValueAtTime(3.2, now);
+
+    const toneFilter = ctx.createBiquadFilter();
+    toneFilter.type = "lowpass";
+    const startCutoff = Math.min(6800, 1800 + velNorm * 3600);
+    toneFilter.frequency.setValueAtTime(startCutoff, now);
+    toneFilter.frequency.exponentialRampToValueAtTime(
+      Math.max(700, freq * 3.1),
+      now + 0.9
+    );
+    toneFilter.Q.setValueAtTime(0.7, now);
+
+    const env = ctx.createGain();
+    const peakGain = Math.max(0.05, velNorm * 0.62);
+    env.gain.setValueAtTime(peakGain, now);
+
+    source.connect(bodyFilter);
+    bodyFilter.connect(toneFilter);
+    toneFilter.connect(env);
+    env.connect(dest);
+
+    source.start(now);
+
+    let stopped = false;
+    const stop = (releaseSec = 0.14) => {
+      if (stopped) return;
+      stopped = true;
+      const t = ctx.currentTime;
+      try {
+        env.gain.cancelScheduledValues(t);
+        env.gain.setValueAtTime(Math.max(0.0001, env.gain.value), t);
+        env.gain.exponentialRampToValueAtTime(0.0001, t + releaseSec);
+        source.stop(t + releaseSec + 0.02);
+      } catch {
+        // Ignore already stopped buffer source
+      }
+    };
+
+    if (durationSec !== undefined && durationSec > 0) {
+      const releaseStart = now + durationSec;
+      const releaseDur = 0.35;
+      env.gain.setValueAtTime(peakGain, releaseStart);
+      env.gain.exponentialRampToValueAtTime(0.0001, releaseStart + releaseDur);
+      source.stop(releaseStart + releaseDur + 0.03);
+      stopped = true;
+    }
+
+    return { stop, sustained: false };
+  }
+
+  noteOn(midi: number, vel = 0.85, channel: AudioChannel = "live"): void {
+    const ctx = this.ensureContextSync();
+    if (!ctx || this.muted) return;
+
+    const velNorm = normalizeVelocity(vel);
+    if (velNorm <= 0) {
+      this.noteOff(midi, channel);
+      return;
+    }
+
+    const key = this.voiceKey(midi, channel);
+    // Stop any previous instance of this note on the same channel
+    this.releaseVoiceImmediate(key, 0.05);
+
+    if (channel === "guitar") {
+      this.ensureGuitarInstrumentLoading();
+      if (this.guitar && this.guitarLoaded) {
+        try {
+          const stopFn = this.guitar.start({
+            note: midi,
+            velocity: velocityToMidiByte(velNorm),
+            time: ctx.currentTime,
+          });
+          this.activeSmplrStops.set(key, { stop: stopFn, sustained: false });
+          return;
+        } catch {
+          // Fall through to Karplus-Strong guitar pluck
+        }
+      }
+      const voice = this.startFallbackGuitarPluck(midi, ctx.currentTime, velNorm);
+      if (voice) {
+        this.activeSynthVoices.set(key, voice);
+      }
+      return;
+    }
+
+    const channelScale = channel === "backing" ? 0.72 : 1;
+    const scaledVel = Math.min(1, velNorm * channelScale);
+
+    if (this.piano && this.pianoLoaded) {
+      try {
+        const stopFn = this.piano.start({
+          note: midi,
+          velocity: velocityToMidiByte(scaledVel),
+          time: ctx.currentTime,
+        });
+        this.activeSmplrStops.set(key, { stop: stopFn, sustained: false });
+        return;
+      } catch {
+        // Fallback to synth below
+      }
+    }
+
+    const voice = this.startFallbackSynth(midi, ctx.currentTime, scaledVel);
+    if (voice) {
+      this.activeSynthVoices.set(key, voice);
+    }
+  }
+
+  private releaseVoiceImmediate(key: string, releaseSec = 0.2): void {
+    const smplrEntry = this.activeSmplrStops.get(key);
+    if (smplrEntry) {
+      try {
+        smplrEntry.stop();
+      } catch {
+        // ignore
+      }
+      this.activeSmplrStops.delete(key);
+    }
+    const synthEntry = this.activeSynthVoices.get(key);
+    if (synthEntry) {
+      synthEntry.stop(releaseSec);
+      this.activeSynthVoices.delete(key);
+    }
+  }
+
+  noteOff(midi: number, channel: AudioChannel = "live"): void {
+    const key = this.voiceKey(midi, channel);
+    if (this.sustainDown && (channel === "live" || channel === "piano")) {
+      const smplrEntry = this.activeSmplrStops.get(key);
+      if (smplrEntry) smplrEntry.sustained = true;
+      const synthEntry = this.activeSynthVoices.get(key);
+      if (synthEntry) synthEntry.sustained = true;
+      return;
+    }
+    this.releaseVoiceImmediate(key, channel === "guitar" ? 0.14 : 0.22);
+  }
+
+  scheduleNote(
+    midi: number,
+    timeSec: number,
+    durationSec: number,
+    vel = 0.75,
+    channel: AudioChannel = "backing"
+  ): void {
+    const ctx = this.ensureContextSync();
+    if (!ctx || this.muted) return;
+
+    const velNorm = normalizeVelocity(vel);
+    if (velNorm <= 0) return;
+
+    const startAt = Math.max(ctx.currentTime, timeSec);
+    const dur = Math.max(0.05, durationSec);
+
+    if (channel === "guitar") {
+      this.ensureGuitarInstrumentLoading();
+      if (this.guitar && this.guitarLoaded) {
+        try {
+          this.guitar.start({
+            note: midi,
+            velocity: velocityToMidiByte(velNorm),
+            time: startAt,
+            duration: dur,
+          });
+          return;
+        } catch {
+          // Fall through to Karplus-Strong guitar pluck
+        }
+      }
+      this.startFallbackGuitarPluck(midi, startAt, velNorm, dur);
+      return;
+    }
+
+    const channelScale = channel === "backing" ? 0.72 : 1;
+    const scaledVel = Math.min(1, velNorm * channelScale);
+
+    if (this.piano && this.pianoLoaded) {
+      try {
+        this.piano.start({
+          note: midi,
+          velocity: velocityToMidiByte(scaledVel),
+          time: startAt,
+          duration: dur,
+        });
+        return;
+      } catch {
+        // Fall through to synth
+      }
+    }
+
+    this.startFallbackSynth(midi, startAt, scaledVel, dur);
+  }
+
+  playChord(
+    midis: number[],
+    durationSec = 1.6,
+    arpeggiateMs?: number,
+    channel: AudioChannel = "piano"
+  ): void {
+    const ctx = this.ensureContextSync();
+    if (!ctx || this.muted || midis.length === 0) return;
+
+    // Sort ascending so guitar strums naturally from lowest string to highest string
+    const sorted = [...new Set(midis)].sort((a, b) => a - b);
+    const baseTime = ctx.currentTime + 0.02;
+    const defaultStrumMs = channel === "guitar" ? 36 : 28;
+    const stepSec = Math.max(0, arpeggiateMs ?? defaultStrumMs) / 1000;
+    const targetChannel: AudioChannel = channel === "piano" ? "preview" : channel;
+
+    sorted.forEach((midi, idx) => {
+      // Subtle dynamic swell across a guitar strum for natural realism
+      const vel =
+        channel === "guitar"
+          ? Math.min(0.92, 0.74 + idx * 0.03)
+          : 0.78;
+      this.scheduleNote(midi, baseTime + idx * stepSec, durationSec, vel, targetChannel);
+    });
+  }
+
+  setSustain(down: boolean): void {
+    this.sustainDown = down;
+    if (!down) {
+      for (const [key, entry] of this.activeSmplrStops.entries()) {
+        if (entry.sustained) {
+          try {
+            entry.stop();
+          } catch {
+            // ignore
+          }
+          this.activeSmplrStops.delete(key);
+        }
+      }
+      for (const [key, voice] of this.activeSynthVoices.entries()) {
+        if (voice.sustained) {
+          voice.stop(0.24);
+          this.activeSynthVoices.delete(key);
+        }
+      }
+    }
+  }
+
+  setVolume(v: number): void {
+    this.volume = Math.max(0, Math.min(1, v));
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(
+        this.muted ? 0 : this.volume,
+        this.ctx.currentTime,
+        0.015
+      );
+    }
+  }
+
+  setMuted(m: boolean): void {
+    this.muted = m;
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(
+        this.muted ? 0 : this.volume,
+        this.ctx.currentTime,
+        0.015
+      );
+    }
+  }
+
+  private scheduleMetronomeClick(time: number, accent: boolean): void {
+    const ctx = this.ctx;
+    const dest = this.masterGain;
+    if (!ctx || !dest || this.muted) return;
+
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.type = "triangle";
+    osc.frequency.setValueAtTime(accent ? 1180 : 820, time);
+    osc.frequency.exponentialRampToValueAtTime(accent ? 640 : 480, time + 0.035);
+
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.linearRampToValueAtTime(accent ? 0.28 : 0.16, time + 0.003);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + 0.05);
+
+    osc.connect(gain);
+    gain.connect(dest);
+    osc.start(time);
+    osc.stop(time + 0.06);
+  }
+
+  startMetronome(bpm: number): void {
+    this.metronomeBpm = Math.max(30, Math.min(240, bpm));
+    const ctx = this.ensureContextSync();
+    if (!ctx) return;
+
+    this.stopMetronome();
+    this.metronomeBeat = 0;
+    this.nextMetroTime = ctx.currentTime + 0.04;
+
+    const lookaheadSec = 0.12;
+    this.metronomeTimer = setInterval(() => {
+      if (!this.ctx) return;
+      const beatDur = 60 / this.metronomeBpm;
+      while (this.nextMetroTime < this.ctx.currentTime + lookaheadSec) {
+        this.scheduleMetronomeClick(this.nextMetroTime, this.metronomeBeat % 4 === 0);
+        this.nextMetroTime += beatDur;
+        this.metronomeBeat = (this.metronomeBeat + 1) % 4;
+      }
+    }, 25);
+  }
+
+  stopMetronome(): void {
+    if (this.metronomeTimer !== null) {
+      clearInterval(this.metronomeTimer);
+      this.metronomeTimer = null;
+    }
+  }
+
+  isMetronomeRunning(): boolean {
+    return this.metronomeTimer !== null;
+  }
+
+  stopAll(): void {
+    for (const key of Array.from(this.activeSmplrStops.keys())) {
+      this.releaseVoiceImmediate(key, 0.06);
+    }
+    for (const key of Array.from(this.activeSynthVoices.keys())) {
+      this.releaseVoiceImmediate(key, 0.06);
+    }
+    this.piano?.stop();
+    this.guitar?.stop();
+  }
+}
+
+export const audioEngine = new WebAudioEngine();
