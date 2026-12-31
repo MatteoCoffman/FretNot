@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Chord, Note, Scale } from "@tonaljs/tonal";
-import { ChevronLeft, ChevronRight, Keyboard, Layers, Play, Sparkles } from "lucide-react";
+import { ChevronLeft, ChevronRight, Eye, EyeOff, Keyboard, Layers, Play, Sparkles } from "lucide-react";
 import { useLiveMidiStore } from "../../store/useLiveMidiStore";
 import { useAppStore } from "../../store/useAppStore";
 import { midiEngine } from "../../engines/midi/midiEngine";
@@ -23,7 +23,6 @@ import { ChordReadout } from "../../components/ChordReadout";
 import { PianoKeyboard } from "../../components/PianoKeyboard";
 
 const SCALE_TYPES = [
-  { id: "none", label: "No Scale Overlay" },
   { id: "major", label: "Major (Ionian)" },
   { id: "minor", label: "Natural Minor (Aeolian)" },
   { id: "dorian", label: "Dorian" },
@@ -69,7 +68,8 @@ export function PianoStudioView() {
 
   const [previewMidis, setPreviewMidis] = useState<number[]>([]);
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
-  const [scaleType, setScaleType] = useState<string>("none");
+  const [scaleType, setScaleType] = useState<string>("major");
+  const [showScaleOverlay, setShowScaleOverlay] = useState<boolean>(true);
   const [showQwertyHints, setShowQwertyHints] = useState<boolean>(true);
   const [qwertyOctave, setQwertyOctave] = useState<number>(() =>
     midiEngine.getQwertyBaseOctave()
@@ -123,7 +123,7 @@ export function PianoStudioView() {
   }, [detected.symbol, setSelectedChordSymbol]);
 
   const scalePitchClasses = useMemo(() => {
-    if (scaleType === "none") return undefined;
+    if (!showScaleOverlay) return undefined;
     const scale = Scale.get(`${studioKey} ${scaleType}`);
     const pcs = new Set<number>();
     for (const note of scale.notes) {
@@ -131,7 +131,7 @@ export function PianoStudioView() {
       if (pc !== null) pcs.add(pc);
     }
     return pcs;
-  }, [studioKey, scaleType]);
+  }, [studioKey, scaleType, showScaleOverlay]);
 
   const handlePlayPreset = async (preset: VoicingPreset) => {
     await audioEngine.init();
@@ -143,7 +143,6 @@ export function PianoStudioView() {
   };
 
   const handlePlayScale = async () => {
-    if (scaleType === "none") return;
     await audioEngine.init();
     const scale = Scale.get(`${studioKey} ${scaleType}`);
     const baseMidi = Note.midi(`${studioKey}4`) ?? 60;
@@ -435,7 +434,7 @@ export function PianoStudioView() {
               ))}
             </select>
             <select
-              aria-label="Scale overlay type"
+              aria-label="Scale type"
               value={scaleType}
               onChange={(e) => setScaleType(e.target.value)}
               className="rounded-lg border border-[var(--line-strong)] bg-[var(--ink-soft)] px-2.5 py-1 text-xs font-medium text-[var(--ivory)]"
@@ -446,16 +445,33 @@ export function PianoStudioView() {
                 </option>
               ))}
             </select>
-            {scaleType !== "none" && (
-              <button
-                type="button"
-                onClick={() => void handlePlayScale()}
-                className="inline-flex items-center gap-1 rounded-lg border border-[var(--line-strong)] bg-white/5 px-2.5 py-1 text-xs font-medium text-[var(--ivory)] hover:border-[var(--brass)] transition cursor-pointer"
-              >
-                <Play className="h-3 w-3 text-[var(--brass)]" />
-                Hear Scale
-              </button>
-            )}
+            <button
+              type="button"
+              role="switch"
+              aria-checked={showScaleOverlay}
+              onClick={() => setShowScaleOverlay((v) => !v)}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition cursor-pointer ${
+                showScaleOverlay
+                  ? "border-[var(--brass)]/70 bg-[var(--brass)]/15 text-[var(--ember)]"
+                  : "border-[var(--line-strong)] bg-white/5 text-[var(--ivory-muted)] hover:border-[var(--brass)] hover:text-[var(--ivory)]"
+              }`}
+              title="Toggle scale dots overlay on the piano keyboard"
+            >
+              {showScaleOverlay ? (
+                <Eye className="h-3.5 w-3.5 text-[var(--brass)]" />
+              ) : (
+                <EyeOff className="h-3.5 w-3.5 text-[var(--ivory-muted)]" />
+              )}
+              <span>Overlay: {showScaleOverlay ? "On" : "Off"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => void handlePlayScale()}
+              className="inline-flex items-center gap-1 rounded-lg border border-[var(--line-strong)] bg-white/5 px-2.5 py-1 text-xs font-medium text-[var(--ivory)] hover:border-[var(--brass)] transition cursor-pointer"
+            >
+              <Play className="h-3 w-3 text-[var(--brass)]" />
+              Hear Scale
+            </button>
           </div>
         </div>
 
