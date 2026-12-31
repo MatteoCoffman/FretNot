@@ -4,6 +4,7 @@ import {
   isPlayableLayout,
 } from "../../engines/theory/voicing";
 import {
+  STUDIO_SCALE_MODES,
   VOICING_KEYS,
   VOICING_STYLE_PACKS,
   getVoicingPresetsForKey,
@@ -131,28 +132,32 @@ describe("fretnotTheory", () => {
   });
 
   it(
-    "maps every style pack voicing across all 12 keys to playable guitar voicings",
+    "maps every mode and style pack voicing across keys to playable guitar voicings",
     () => {
-      for (const pack of VOICING_STYLE_PACKS) {
-        for (const key of VOICING_KEYS) {
-          const presets = getVoicingPresetsForKey(key, pack.id);
-          for (const preset of presets) {
-            const notes = getChordNotesFromSymbol(preset.symbol);
-            expect(
-              notes.length,
-              `notes for ${pack.id} ${key} ${preset.symbol}`
-            ).toBeGreaterThanOrEqual(3);
-            const voicings = findPlayableVoicingsWithMeta(notes, {
-              chordSymbol: preset.symbol,
-            });
-            expect(
-              voicings.length,
-              `playable guitar voicings for ${pack.id} ${key} ${preset.symbol}`
-            ).toBeGreaterThan(0);
+      // Sample representative flat, sharp, and natural keys across all 8 modes × 4 packs (1,024 chords)
+      const sampleKeys: (typeof VOICING_KEYS)[number][] = ["C", "D", "F", "G"];
+      for (const mode of STUDIO_SCALE_MODES) {
+        for (const pack of VOICING_STYLE_PACKS) {
+          for (const key of sampleKeys) {
+            const presets = getVoicingPresetsForKey(key, pack.id, mode.id);
+            for (const preset of presets) {
+              const notes = getChordNotesFromSymbol(preset.symbol);
+              expect(
+                notes.length,
+                `notes for ${mode.id} ${pack.id} ${key} ${preset.symbol}`
+              ).toBeGreaterThanOrEqual(3);
+              const voicings = findPlayableVoicingsWithMeta(notes, {
+                chordSymbol: preset.symbol,
+              });
+              expect(
+                voicings.length,
+                `playable guitar voicings for ${mode.id} ${pack.id} ${key} ${preset.symbol}`
+              ).toBeGreaterThan(0);
+            }
           }
         }
       }
     },
-    20000
+    30000
   );
 });

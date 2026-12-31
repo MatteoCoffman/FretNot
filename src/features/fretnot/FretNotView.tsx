@@ -20,9 +20,12 @@ import {
   pitchClass,
 } from "../../engines/theory/voicing";
 import {
+  STUDIO_SCALE_MODES,
   VOICING_KEYS,
   VOICING_STYLE_PACKS,
+  getScaleModeMeta,
   getVoicingPresetsForKey,
+  type StudioScaleMode,
   type VoicingKey,
   type VoicingPreset,
 } from "../../engines/theory/voicingPresets";
@@ -101,12 +104,19 @@ export function FretNotView() {
   const setSelectedChordSymbol = useAppStore((s) => s.setSelectedChordSymbol);
   const studioKey = useAppStore((s) => s.studioKey);
   const setStudioKey = useAppStore((s) => s.setStudioKey);
+  const studioScale = useAppStore((s) => s.studioScale);
+  const setStudioScale = useAppStore((s) => s.setStudioScale);
   const voicingStylePack = useAppStore((s) => s.voicingStylePack);
   const setVoicingStylePack = useAppStore((s) => s.setVoicingStylePack);
 
   const voicingPresets = useMemo(
-    () => getVoicingPresetsForKey(studioKey, voicingStylePack),
-    [studioKey, voicingStylePack]
+    () => getVoicingPresetsForKey(studioKey, voicingStylePack, studioScale),
+    [studioKey, voicingStylePack, studioScale]
+  );
+
+  const activeScaleMeta = useMemo(
+    () => getScaleModeMeta(studioScale),
+    [studioScale]
   );
 
   const hasAiKey = import.meta.env.VITE_AI_DISABLED !== "true";
@@ -732,7 +742,9 @@ export function FretNotView() {
               <Sparkles size={16} style={{ color: "var(--fn-brass)" }} />
               Instant Voicing Presets
             </h3>
-            <span className="fn-presets-hint">Key of {studioKey}</span>
+            <span className="fn-presets-hint">
+              {studioKey} {activeScaleMeta.shortLabel}
+            </span>
           </div>
 
           <div className="fn-presets-controls">
@@ -751,6 +763,19 @@ export function FretNotView() {
                 ))}
               </select>
             </label>
+
+            <select
+              aria-label="Guitar voicing presets scale mode"
+              className="fn-presets-key-select"
+              value={studioScale}
+              onChange={(e) => setStudioScale(e.target.value as StudioScaleMode)}
+            >
+              {STUDIO_SCALE_MODES.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
 
             <div
               className="fn-presets-pack-group"

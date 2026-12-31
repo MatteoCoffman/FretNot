@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import type {
+  StudioScaleMode,
   VoicingKey,
   VoicingStylePackId,
 } from "../engines/theory/voicingPresets";
@@ -32,6 +33,7 @@ export interface AppState {
   selectedChordSymbol: string | null;
   pendingDrill: PendingDrill | null;
   studioKey: VoicingKey;
+  studioScale: StudioScaleMode;
   voicingStylePack: VoicingStylePackId;
 
   setActiveTab: (tab: TabId) => void;
@@ -43,6 +45,7 @@ export interface AppState {
   setMetronome: (on: boolean, bpm?: number) => void;
   setSelectedChordSymbol: (symbol: string | null) => void;
   setStudioKey: (key: VoicingKey) => void;
+  setStudioScale: (scale: StudioScaleMode) => void;
   setVoicingStylePack: (pack: VoicingStylePackId) => void;
   launchDrill: (
     drill: Omit<PendingDrill, "id"> & { id?: string }
@@ -69,6 +72,7 @@ export const useAppStore = create<AppState>((set) => ({
   selectedChordSymbol: null,
   pendingDrill: null,
   studioKey: "C",
+  studioScale: "major",
   voicingStylePack: "jazz",
 
   setActiveTab: (activeTab) => set({ activeTab }),
@@ -90,6 +94,7 @@ export const useAppStore = create<AppState>((set) => ({
   setSelectedChordSymbol: (selectedChordSymbol) =>
     set({ selectedChordSymbol }),
   setStudioKey: (studioKey) => set({ studioKey }),
+  setStudioScale: (studioScale) => set({ studioScale }),
   setVoicingStylePack: (voicingStylePack) => set({ voicingStylePack }),
   launchDrill: (drill) =>
     set({

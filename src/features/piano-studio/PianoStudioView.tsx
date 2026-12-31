@@ -13,25 +13,17 @@ import {
 } from "../../engines/theory/chordToneRoles";
 import { pitchClass } from "../../engines/theory/voicing";
 import {
+  STUDIO_SCALE_MODES,
   VOICING_KEYS,
   VOICING_STYLE_PACKS,
+  getScaleModeMeta,
   getVoicingPresetsForKey,
+  type StudioScaleMode,
   type VoicingKey,
   type VoicingPreset,
 } from "../../engines/theory/voicingPresets";
 import { ChordReadout } from "../../components/ChordReadout";
 import { PianoKeyboard } from "../../components/PianoKeyboard";
-
-const SCALE_TYPES = [
-  { id: "major", label: "Major (Ionian)" },
-  { id: "minor", label: "Natural Minor (Aeolian)" },
-  { id: "dorian", label: "Dorian" },
-  { id: "mixolydian", label: "Mixolydian" },
-  { id: "lydian", label: "Lydian" },
-  { id: "harmonic minor", label: "Harmonic Minor" },
-  { id: "minor pentatonic", label: "Minor Pentatonic" },
-  { id: "blues", label: "Blues" },
-];
 
 const KEYBOARD_RANGES = [
   { label: "25", desktopLabel: "25 Keys", startMidi: 48, endMidi: 72 },
@@ -63,12 +55,13 @@ export function PianoStudioView() {
   const setActiveTab = useAppStore((s) => s.setActiveTab);
   const studioKey = useAppStore((s) => s.studioKey);
   const setStudioKey = useAppStore((s) => s.setStudioKey);
+  const studioScale = useAppStore((s) => s.studioScale);
+  const setStudioScale = useAppStore((s) => s.setStudioScale);
   const voicingStylePack = useAppStore((s) => s.voicingStylePack);
   const setVoicingStylePack = useAppStore((s) => s.setVoicingStylePack);
 
   const [previewMidis, setPreviewMidis] = useState<number[]>([]);
   const [activePresetId, setActivePresetId] = useState<string | null>(null);
-  const [scaleType, setScaleType] = useState<string>("major");
   const [showScaleOverlay, setShowScaleOverlay] = useState<boolean>(true);
   const [showQwertyHints, setShowQwertyHints] = useState<boolean>(true);
   const [qwertyOctave, setQwertyOctave] = useState<number>(() =>
@@ -103,8 +96,13 @@ export function PianoStudioView() {
   }, [activeMidiNumbers, previewMidis.length]);
 
   const voicingPresets = useMemo(
-    () => getVoicingPresetsForKey(studioKey, voicingStylePack),
-    [studioKey, voicingStylePack]
+    () => getVoicingPresetsForKey(studioKey, voicingStylePack, studioScale),
+    [studioKey, voicingStylePack, studioScale]
+  );
+
+  const activeScaleMeta = useMemo(
+    () => getScaleModeMeta(studioScale),
+    [studioScale]
   );
 
   const effectiveMidis =
@@ -124,14 +122,14 @@ export function PianoStudioView() {
 
   const scalePitchClasses = useMemo(() => {
     if (!showScaleOverlay) return undefined;
-    const scale = Scale.get(`${studioKey} ${scaleType}`);
+    const scale = Scale.get(`${studioKey} ${studioScale}`);
     const pcs = new Set<number>();
     for (const note of scale.notes) {
       const pc = pitchClass(note);
       if (pc !== null) pcs.add(pc);
     }
     return pcs;
-  }, [studioKey, scaleType, showScaleOverlay]);
+  }, [studioKey, studioScale, showScaleOverlay]);
 
   const handlePlayPreset = async (preset: VoicingPreset) => {
     await audioEngine.init();
@@ -144,7 +142,7 @@ export function PianoStudioView() {
 
   const handlePlayScale = async () => {
     await audioEngine.init();
-    const scale = Scale.get(`${studioKey} ${scaleType}`);
+    const scale = Scale.get(`${studioKey} ${studioScale}`);
     const baseMidi = Note.midi(`${studioKey}4`) ?? 60;
     const midis: number[] = [];
     let prev = baseMidi - 1;
@@ -435,11 +433,11 @@ export function PianoStudioView() {
             </select>
             <select
               aria-label="Scale type"
-              value={scaleType}
-              onChange={(e) => setScaleType(e.target.value)}
+              value={studioScale}
+              onChange={(e) => setStudioScale(e.target.value as StudioScaleMode)}
               className="rounded-lg border border-[var(--line-strong)] bg-[var(--ink-soft)] px-2.5 py-1 text-xs font-medium text-[var(--ivory)]"
             >
-              {SCALE_TYPES.map((st) => (
+              {STUDIO_SCALE_MODES.map((st) => (
                 <option key={st.id} value={st.id}>
                   {st.label}
                 </option>
@@ -531,7 +529,7 @@ export function PianoStudioView() {
               Instant Voicing Presets
             </h3>
             <span className="hidden sm:inline text-xs text-[var(--ivory-muted)]">
-              · Key of {studioKey}
+              · {studioKey} {activeScaleMeta.shortLabel}
             </span>
           </div>
 
@@ -551,6 +549,19 @@ export function PianoStudioView() {
                 ))}
               </select>
             </label>
+
+            <select
+              aria-label="Voicing presets scale mode"
+              value={studioScale}
+              onChange={(e) => setStudioScale(e.target.value as StudioScaleMode)}
+              className="rounded-lg border border-[var(--line-strong)] bg-[var(--ink-soft)] px-2 py-1 text-xs font-medium text-[var(--ivory)]"
+            >
+              {STUDIO_SCALE_MODES.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
 
             <div
               role="group"
