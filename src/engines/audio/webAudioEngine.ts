@@ -114,6 +114,7 @@ export class WebAudioEngine implements AudioEngineAPI {
   private guitarLoadFailed = false;
   private guitarLoadPromise: Promise<void> | null = null;
   private ready = false;
+  private iosUnlocked = false;
   private volume = 0.85;
   private muted = false;
   private sustainDown = false;
@@ -211,24 +212,61 @@ export class WebAudioEngine implements AudioEngineAPI {
   }
 
   /**
+   * Synchronously unlocks Web Audio on iOS Safari / mobile browsers by calling
+   * ctx.resume() and firing a silent 1-sample buffer inside the user gesture
+   * call stack (touchstart / touchend / pointerdown / click / keydown).
+   */
+  unlockSync(): void {
+    const ctx = this.ensureAudioContext();
+    if (!ctx) return;
+
+    this.ensurePianoInstrumentLoading();
+    this.ensureGuitarInstrumentLoading();
+
+    const state = ctx.state as string;
+    if (state === "suspended" || state === "interrupted") {
+      void ctx
+        .resume()
+        .then(() => {
+          this.ready = ctx.state === "running";
+          if (this.ready) {
+            useAppStore.getState().setAudioReady(true);
+          }
+        })
+        .catch(() => undefined);
+    } else if (state === "running") {
+      this.ready = true;
+      useAppStore.getState().setAudioReady(true);
+    }
+
+    if (!this.iosUnlocked) {
+      try {
+        const silentBuf = ctx.createBuffer(1, 1, 22050);
+        const src = ctx.createBufferSource();
+        src.buffer = silentBuf;
+        src.connect(ctx.destination);
+        src.start(0);
+        this.iosUnlocked = true;
+      } catch {
+        // Ignore if context cannot create buffer yet
+      }
+    }
+  }
+
+  /**
    * Executes synchronously when the AudioContext is running and the target
    * instrument is already loaded (or failed offline). On cold startup / first
-   * tap right after a refresh, waits for ctx.resume() + the in-flight sample
-   * decode so Note #1 uses the EXACT same sampled instrument & clean attack
-   * as every note that follows.
+   * tap right after a refresh, unlocks iOS Safari audio synchronously and waits
+   * briefly for ctx.resume() + the in-flight sample decode so Note #1 plays
+   * immediately on Tap #1 with the exact same sampled tone.
    */
   private runWhenInstrumentReady(
     kind: "piano" | "guitar",
     fn: (ctx: AudioContext, waitedMs: number) => void
   ): void {
-    const ctx = this.ensureContextSync();
+    this.unlockSync();
+    const ctx = this.ctx;
     if (!ctx || this.muted) return;
-
-    if (kind === "guitar") {
-      this.ensureGuitarInstrumentLoading();
-    } else {
-      this.ensurePianoInstrumentLoading();
-    }
 
     const isLoadedOrFailed =
       kind === "guitar"
@@ -244,17 +282,22 @@ export class WebAudioEngine implements AudioEngineAPI {
     const startedAt = typeof performance !== "undefined" ? performance.now() : Date.now();
     const waitTasks: Promise<unknown>[] = [];
 
-    if (ctx.state === "suspended") {
+    const state = ctx.state as string;
+    if (state === "suspended" || state === "interrupted") {
+      // Never hang if mobile Safari waits for touchend to resolve resume()
       waitTasks.push(
-        ctx
-          .resume()
-          .then(() => {
-            this.ready = ctx.state === "running";
-            if (this.ready) {
-              useAppStore.getState().setAudioReady(true);
-            }
-          })
-          .catch(() => undefined)
+        Promise.race([
+          ctx
+            .resume()
+            .then(() => {
+              this.ready = ctx.state === "running";
+              if (this.ready) {
+                useAppStore.getState().setAudioReady(true);
+              }
+            })
+            .catch(() => undefined),
+          new Promise<void>((resolve) => setTimeout(resolve, 140)),
+        ])
       );
     }
 
@@ -264,13 +307,16 @@ export class WebAudioEngine implements AudioEngineAPI {
       waitTasks.push(
         Promise.race([
           loadPromise,
-          new Promise<void>((resolve) => setTimeout(resolve, 2500)),
+          new Promise<void>((resolve) => setTimeout(resolve, 1800)),
         ])
       );
     }
 
     void Promise.allSettled(waitTasks).then(() => {
       if (this.muted) return;
+      if ((ctx.state as string) !== "running") {
+        void ctx.resume().catch(() => undefined);
+      }
       const now = typeof performance !== "undefined" ? performance.now() : Date.now();
       fn(ctx, Math.max(0, now - startedAt));
     });

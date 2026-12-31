@@ -25,21 +25,33 @@ export function App() {
     });
   }, []);
 
-  // Initialize MIDI engine, eagerly preload sampled piano/guitar audio, & unlock Web Audio on first user interaction
+  // Initialize MIDI engine, eagerly preload sampled piano/guitar audio, & unlock Web Audio on mobile/desktop gestures
   useEffect(() => {
     void midiEngine.init();
     audioEngine.preload();
 
     const unlockAudio = () => {
-      void audioEngine.init();
+      audioEngine.unlockSync();
+      if (audioEngine.isReady()) {
+        cleanupUnlock();
+      }
     };
-    window.addEventListener("pointerdown", unlockAudio, { once: true });
-    window.addEventListener("keydown", unlockAudio, { once: true });
 
-    return () => {
-      window.removeEventListener("pointerdown", unlockAudio);
-      window.removeEventListener("keydown", unlockAudio);
+    const cleanupUnlock = () => {
+      window.removeEventListener("touchstart", unlockAudio, true);
+      window.removeEventListener("touchend", unlockAudio, true);
+      window.removeEventListener("pointerdown", unlockAudio, true);
+      window.removeEventListener("click", unlockAudio, true);
+      window.removeEventListener("keydown", unlockAudio, true);
     };
+
+    window.addEventListener("touchstart", unlockAudio, { capture: true, passive: true });
+    window.addEventListener("touchend", unlockAudio, { capture: true, passive: true });
+    window.addEventListener("pointerdown", unlockAudio, { capture: true, passive: true });
+    window.addEventListener("click", unlockAudio, { capture: true, passive: true });
+    window.addEventListener("keydown", unlockAudio, { capture: true, passive: true });
+
+    return cleanupUnlock;
   }, []);
 
   // Sync master volume & mute
