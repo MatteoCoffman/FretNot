@@ -21,7 +21,11 @@ export function App() {
   // Subscribe to optional auth state (Firebase or local fallback)
   useEffect(() => {
     return authService.subscribe((user, loading) => {
-      useAuthStore.getState().setAuthState(user, loading);
+      const store = useAuthStore.getState();
+      store.setAuthState(user, loading);
+      if (user && user.provider === "firebase") {
+        void store.refreshAiUsage(user.uid);
+      }
     });
   }, []);
 

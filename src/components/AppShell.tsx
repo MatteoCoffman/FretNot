@@ -1,9 +1,10 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import {
   GraduationCap,
   Guitar,
   LogIn,
   LogOut,
+  MessageSquarePlus,
   Music,
   Piano,
   Sparkles,
@@ -12,6 +13,8 @@ import { authService } from "../engines/auth/authService";
 import { useAppStore, type TabId } from "../store/useAppStore";
 import { useAuthStore } from "../store/useAuthStore";
 import { AuthModal } from "./AuthModal";
+import { FeedbackModal } from "./FeedbackModal";
+import { LegalModal, type LegalDocTab } from "./LegalModal";
 import { MidiStatusBar } from "./MidiStatusBar";
 
 const NAV_TABS: Array<{
@@ -43,6 +46,15 @@ export function AppShell({ children }: AppShellProps) {
   const user = useAuthStore((s) => s.user);
   const authLoading = useAuthStore((s) => s.authLoading);
   const openAuthModal = useAuthStore((s) => s.openAuthModal);
+
+  const [legalOpen, setLegalOpen] = useState(false);
+  const [legalTab, setLegalTab] = useState<LegalDocTab>("terms");
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+
+  const openLegal = (tab: LegalDocTab) => {
+    setLegalTab(tab);
+    setLegalOpen(true);
+  };
 
   const initial = (user?.displayName || user?.email || "U").charAt(0).toUpperCase();
 
@@ -134,7 +146,42 @@ export function AppShell({ children }: AppShellProps) {
       </header>
 
       {/* Main Feature Content (extra bottom padding on mobile for sticky tab bar) */}
-      <main className="flex-1 pb-24 sm:pb-8">{children}</main>
+      <main className="flex-1 pb-4 sm:pb-6">{children}</main>
+
+      {/* Compact Legal & Feedback Footer */}
+      <footer className="mb-20 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)] pt-3 pb-1 text-[11px] text-[var(--ivory-muted)]/75 sm:mb-0">
+        <span>FretNot · Piano, Guitar &amp; Theory Studio</span>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            onClick={() => openLegal("terms")}
+            className="transition hover:text-[var(--ivory)] cursor-pointer"
+          >
+            Terms
+          </button>
+          <span aria-hidden="true" className="text-[var(--line-strong)]">
+            ·
+          </span>
+          <button
+            type="button"
+            onClick={() => openLegal("privacy")}
+            className="transition hover:text-[var(--ivory)] cursor-pointer"
+          >
+            Privacy
+          </button>
+          <span aria-hidden="true" className="text-[var(--line-strong)]">
+            ·
+          </span>
+          <button
+            type="button"
+            onClick={() => setFeedbackOpen(true)}
+            className="inline-flex items-center gap-1 font-medium text-[var(--brass)] transition hover:text-[var(--ember)] cursor-pointer"
+          >
+            <MessageSquarePlus className="h-3 w-3" />
+            Send Feedback
+          </button>
+        </div>
+      </footer>
 
       {/* Mobile Sticky Bottom Tab Bar (phones < sm only; never shown on desktop/tablet) */}
       <nav
@@ -167,6 +214,18 @@ export function AppShell({ children }: AppShellProps) {
 
       {/* Non-Mandatory Sign-In / Sign-Up Modal */}
       <AuthModal />
+
+      {/* Legal (Terms & Privacy) & Feedback Modals */}
+      <LegalModal
+        open={legalOpen}
+        tab={legalTab}
+        onChangeTab={setLegalTab}
+        onClose={() => setLegalOpen(false)}
+      />
+      <FeedbackModal
+        open={feedbackOpen}
+        onClose={() => setFeedbackOpen(false)}
+      />
     </div>
   );
 }

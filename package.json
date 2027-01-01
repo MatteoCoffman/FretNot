@@ -12,8 +12,10 @@
   "dependencies": {
     "@tonaljs/tonal": "^4.10.0",
     "@tonejs/midi": "^2.0.28",
+    "@vercel/analytics": "^2.0.1",
     "dexie": "^4.0.11",
     "firebase": "^13.5.1",
+    "firebase-admin": "^14.7.0",
     "lucide-react": "^0.475.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",

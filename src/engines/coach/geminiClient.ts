@@ -1,3 +1,6 @@
+import { getFirebaseAuth, isFirebaseConfigured } from '../auth/firebaseConfig';
+import { useAuthStore, type AiUsageInfo } from '../../store/useAuthStore';
+
 const proxyUrl = import.meta.env.VITE_GEMINI_PROXY_URL ?? '/api/gemini';
 
 export const AI_UNAVAILABLE_MESSAGE =
@@ -6,15 +9,31 @@ export const AI_UNAVAILABLE_MESSAGE =
 export const GEMINI_BUSY_MESSAGE =
   "Google's Gemini AI is temporarily overloaded. FretNot is working fine — please try again in a few minutes.";
 
+export const AI_AUTH_REQUIRED_MESSAGE =
+  'Sign in free to unlock 5 live Gemini AI calls per month (Offline Coach is always free).';
+
+export const AI_QUOTA_EXCEEDED_MESSAGE =
+  "You've reached your monthly live AI limit. Your counter resets next month — Offline Coach remains free and unlimited.";
+
 export class GeminiRequestError extends Error {
   readonly status: number;
   readonly rawMessage: string;
+  readonly code?: string;
+  readonly usage?: AiUsageInfo;
 
-  constructor(userMessage: string, status: number, rawMessage: string) {
+  constructor(
+    userMessage: string,
+    status: number,
+    rawMessage: string,
+    code?: string,
+    usage?: AiUsageInfo,
+  ) {
     super(userMessage);
     this.name = 'GeminiRequestError';
     this.status = status;
     this.rawMessage = rawMessage;
+    this.code = code;
+    this.usage = usage;
   }
 }
 
@@ -54,7 +73,17 @@ const isQuotaOrRateLimitError = (status: number, message: string): boolean => {
   );
 };
 
-export function formatAiErrorForUser(status: number, message: string): string {
+export function formatAiErrorForUser(
+  status: number,
+  message: string,
+  code?: string,
+): string {
+  if (code === 'AUTH_REQUIRED' || status === 401) {
+    return AI_AUTH_REQUIRED_MESSAGE;
+  }
+  if (code === 'QUOTA_EXCEEDED') {
+    return message || AI_QUOTA_EXCEEDED_MESSAGE;
+  }
   if (isGeminiCapacityError(status, message)) {
     return GEMINI_BUSY_MESSAGE;
   }
@@ -71,9 +100,49 @@ export function formatAiErrorForUser(status: number, message: string): string {
 }
 
 export async function generateGeminiContent(prompt: string): Promise<string> {
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+  };
+
+  if (isFirebaseConfigured()) {
+    const fbUser = getFirebaseAuth()?.currentUser ?? null;
+    if (!fbUser) {
+      useAuthStore
+        .getState()
+        .openAuthModal(
+          'Sign in free to unlock 5 live Gemini AI calls per month. Offline Coach is always free.',
+        );
+      throw new GeminiRequestError(
+        AI_AUTH_REQUIRED_MESSAGE,
+        401,
+        'AUTH_REQUIRED',
+        'AUTH_REQUIRED',
+      );
+    }
+
+    try {
+      const idToken = await fbUser.getIdToken();
+      if (idToken) {
+        headers.Authorization = `Bearer ${idToken}`;
+      }
+    } catch {
+      useAuthStore
+        .getState()
+        .openAuthModal(
+          'Please sign in again to continue using live Gemini AI features.',
+        );
+      throw new GeminiRequestError(
+        AI_AUTH_REQUIRED_MESSAGE,
+        401,
+        'AUTH_REQUIRED',
+        'AUTH_REQUIRED',
+      );
+    }
+  }
+
   const response = await fetch(proxyUrl, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers,
     body: JSON.stringify({ prompt }),
   });
 
@@ -81,27 +150,55 @@ export async function generateGeminiContent(prompt: string): Promise<string> {
     const errorText = await response.text();
     let message =
       errorText || `Gemini request failed with status ${response.status}`;
+    let code: string | undefined;
+    let usage: AiUsageInfo | undefined;
+
     try {
       const parsed = JSON.parse(errorText) as {
         error?: string;
         hint?: string;
+        code?: string;
+        usage?: AiUsageInfo;
       };
       if (parsed.error) {
         message = parsed.hint
           ? `${parsed.error} (${parsed.hint})`
           : parsed.error;
       }
+      code = parsed.code;
+      usage = parsed.usage;
     } catch {
       // keep raw text
     }
+
+    if (usage) {
+      useAuthStore.getState().setAiUsage(usage);
+    }
+
+    if (response.status === 401 || code === 'AUTH_REQUIRED') {
+      useAuthStore
+        .getState()
+        .openAuthModal(
+          'Sign in free to unlock 5 live Gemini AI calls per month. Offline Coach is always free.',
+        );
+    }
+
     throw new GeminiRequestError(
-      formatAiErrorForUser(response.status, message),
+      formatAiErrorForUser(response.status, message, code),
       response.status,
       message,
+      code,
+      usage,
     );
   }
 
-  const data = (await response.json()) as { text?: string };
+  const data = (await response.json()) as {
+    text?: string;
+    usage?: AiUsageInfo;
+  };
+  if (data.usage) {
+    useAuthStore.getState().setAiUsage(data.usage);
+  }
   return data.text ?? '';
 }
 

@@ -1,4 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
+
+const { mockGetFirebaseAuth, mockIsFirebaseConfigured } = vi.hoisted(() => ({
+  mockGetFirebaseAuth: vi.fn(),
+  mockIsFirebaseConfigured: vi.fn(() => true),
+}));
+
+vi.mock('../auth/firebaseConfig', () => ({
+  isFirebaseConfigured: () => mockIsFirebaseConfigured(),
+  getFirebaseAuth: () => mockGetFirebaseAuth(),
+  getFirebaseDb: () => null,
+}));
+
 import {
   formatAiErrorForUser,
   parseJsonResponse,
@@ -235,9 +247,16 @@ describe('coachService telemetry & chord voicing', () => {
 describe('askCoach end-to-end with mocked fetch', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    mockIsFirebaseConfigured.mockReturnValue(true);
+    mockGetFirebaseAuth.mockReturnValue({
+      currentUser: {
+        uid: 'test-uid',
+        getIdToken: vi.fn().mockResolvedValue('mock-firebase-id-token'),
+      },
+    });
   });
 
-  it('returns live Gemini response when proxy succeeds with valid JSON', async () => {
+  it('returns live Gemini response with Bearer token when proxy succeeds with valid JSON', async () => {
     const mockPayload = {
       headline: 'Lock In Your Jazz Pocket',
       feedback: 'Your accuracy is climbing steadily. Focus on relaxed left-hand shells.',
@@ -251,22 +270,45 @@ describe('askCoach end-to-end with mocked fetch', () => {
       },
     };
 
-    vi.stubGlobal(
-      'fetch',
-      vi.fn().mockResolvedValue({
-        ok: true,
-        status: 200,
-        json: async () => ({ text: JSON.stringify(mockPayload) }),
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: async () => ({
+        text: JSON.stringify(mockPayload),
+        usage: { plan: 'free', used: 1, limit: 5, month: '2026-04' },
       }),
-    );
+    });
+    vi.stubGlobal('fetch', fetchMock);
 
     const telemetry = summarizeTelemetry([], [], []);
     const res = await askCoach({ action: 'jazz_ii_v_i', telemetry });
 
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/gemini',
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: 'Bearer mock-firebase-id-token',
+        }),
+      }),
+    );
     expect(res.source).toBe('gemini');
     expect(res.headline).toBe('Lock In Your Jazz Pocket');
     expect(res.drill?.chords).toEqual(['Dm9', 'G13', 'Cmaj9', 'A7']);
     expect(res.notice).toBeUndefined();
+  });
+
+  it('falls back cleanly to Offline Coach Mode with sign-in prompt when guest is signed out', async () => {
+    mockGetFirebaseAuth.mockReturnValue({ currentUser: null });
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+
+    const telemetry = summarizeTelemetry([], [], [60, 64, 67]);
+    const res = await askCoach({ action: 'analyze', telemetry });
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(res.source).toBe('offline');
+    expect(res.notice).toContain('sign in free');
+    expect(res.drill?.chords.length).toBeGreaterThan(0);
   });
 
   it('falls back cleanly to Offline Coach Mode when GEMINI_API_KEY is missing (500)', async () => {
@@ -286,6 +328,29 @@ describe('askCoach end-to-end with mocked fetch', () => {
     expect(res.source).toBe('offline');
     expect(res.notice).toBe(OFFLINE_COACH_NOTICE);
     expect(res.headline).toContain('Cmaj7');
+    expect(res.drill?.chords.length).toBeGreaterThan(0);
+  });
+
+  it('falls back gracefully with quota notice when monthly AI limit (429 QUOTA_EXCEEDED) is hit', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 429,
+        text: async () =>
+          JSON.stringify({
+            error: "You've used all 5 free live AI calls for 2026-04.",
+            code: 'QUOTA_EXCEEDED',
+            usage: { plan: 'free', used: 5, limit: 5, month: '2026-04' },
+          }),
+      }),
+    );
+
+    const telemetry = summarizeTelemetry([], [], [60, 64, 67]);
+    const res = await askCoach({ action: 'analyze', telemetry });
+
+    expect(res.source).toBe('offline');
+    expect(res.notice).toContain('5 free live AI calls');
     expect(res.drill?.chords.length).toBeGreaterThan(0);
   });
 });

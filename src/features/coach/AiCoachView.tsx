@@ -19,6 +19,7 @@ import {
 } from '../../engines/coach/coachService';
 import { useAppStore } from '../../store/useAppStore';
 import { useLiveMidiStore } from '../../store/useLiveMidiStore';
+import { AiQuotaBadge } from '../../components/AiQuotaBadge';
 import { DrillCard } from './DrillCard';
 import { TelemetrySummary } from './TelemetrySummary';
 
@@ -143,16 +144,19 @@ export function AiCoachView() {
           </p>
         </div>
 
-        {responses.length > 1 && (
-          <button
-            type="button"
-            onClick={() => setResponses((prev) => prev.slice(0, 1))}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--line)] bg-[var(--panel)] px-3 py-1.5 text-xs font-medium text-[var(--ivory-muted)] transition hover:border-[var(--line-strong)] hover:text-[var(--ivory)]"
-          >
-            <Trash2 className="h-3.5 w-3.5" />
-            Clear Older Cards
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          <AiQuotaBadge />
+          {responses.length > 1 && (
+            <button
+              type="button"
+              onClick={() => setResponses((prev) => prev.slice(0, 1))}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--line)] bg-[var(--panel)] px-3 py-1.5 text-xs font-medium text-[var(--ivory-muted)] transition hover:border-[var(--line-strong)] hover:text-[var(--ivory)]"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Clear Older Cards
+            </button>
+          )}
+        </div>
       </header>
 
       {/* Practice Telemetry Dashboard */}

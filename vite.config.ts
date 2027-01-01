@@ -4,6 +4,7 @@ import react from "@vitejs/plugin-react-swc";
 import tailwindcss from "@tailwindcss/vite";
 
 const DEFAULT_MODEL = "gemini-3.5-flash";
+const MAX_PROMPT_CHARS = 8000;
 
 function geminiDevProxyPlugin(mode: string): Plugin {
   const env = loadEnv(mode, process.cwd(), "");
@@ -16,9 +17,17 @@ function geminiDevProxyPlugin(mode: string): Plugin {
           return next();
         }
 
-        res.setHeader("Access-Control-Allow-Origin", env.CORS_ORIGIN || process.env.CORS_ORIGIN || "*");
+        const reqOrigin = req.headers.origin;
+        const allowedLocalOrigin =
+          reqOrigin && /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(reqOrigin)
+            ? reqOrigin
+            : env.CORS_ORIGIN || process.env.CORS_ORIGIN || "";
+        if (allowedLocalOrigin && allowedLocalOrigin !== "*") {
+          res.setHeader("Access-Control-Allow-Origin", allowedLocalOrigin);
+        }
+        res.setHeader("Vary", "Origin");
         res.setHeader("Access-Control-Allow-Methods", "POST,OPTIONS");
-        res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+        res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
 
         if (req.method === "OPTIONS") {
           res.statusCode = 204;
@@ -56,10 +65,22 @@ function geminiDevProxyPlugin(mode: string): Plugin {
             prompt = rawBody;
           }
 
-          if (!prompt || typeof prompt !== "string") {
+          if (!prompt || typeof prompt !== "string" || !prompt.trim()) {
             res.statusCode = 400;
             res.setHeader("Content-Type", "application/json");
-            res.end(JSON.stringify({ error: "Missing prompt" }));
+            res.end(JSON.stringify({ error: "Missing prompt", code: "MISSING_PROMPT" }));
+            return;
+          }
+
+          if (prompt.trim().length > MAX_PROMPT_CHARS) {
+            res.statusCode = 400;
+            res.setHeader("Content-Type", "application/json");
+            res.end(
+              JSON.stringify({
+                error: `Prompt exceeds the ${MAX_PROMPT_CHARS}-character limit.`,
+                code: "PROMPT_TOO_LONG",
+              })
+            );
             return;
           }
 

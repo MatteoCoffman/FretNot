@@ -1,0 +1,52 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Per-user private workspace
+    match /users/{uid} {
+      // User-owned writable collections: private uploaded songs, practice history, quiz progress, metadata
+      match /songs/{songId} {
+        allow read, write: if request.auth != null && request.auth.uid == uid;
+      }
+
+      match /practiceSessions/{sessionId} {
+        allow read, write: if request.auth != null && request.auth.uid == uid;
+      }
+
+      match /quizProgress/{categoryId} {
+        allow read, write: if request.auth != null && request.auth.uid == uid;
+      }
+
+      match /meta/{docId} {
+        allow read, write: if request.auth != null && request.auth.uid == uid;
+      }
+
+      // Server-only writable collections (written exclusively by Vercel API via firebase-admin):
+      // Users can read their own billing tier and monthly AI usage counter, never forge them.
+      match /billing/{docId} {
+        allow read: if request.auth != null && request.auth.uid == uid;
+        allow write: if false;
+      }
+
+      match /usage/{monthId} {
+        allow read: if request.auth != null && request.auth.uid == uid;
+        allow write: if false;
+      }
+    }
+
+    // In-app feedback dropbox: anyone can create a validated feedback entry; never readable/editable by clients
+    match /feedback/{feedbackId} {
+      allow create: if request.resource.data.keys().hasAll(['category', 'message'])
+        && request.resource.data.category is string
+        && request.resource.data.category in ['bug', 'feature', 'midi-audio', 'general']
+        && request.resource.data.message is string
+        && request.resource.data.message.size() > 0
+        && request.resource.data.message.size() <= 2000;
+      allow read, update, delete: if false;
+    }
+
+    // Default deny everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

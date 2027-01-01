@@ -1188,6 +1188,24 @@ export async function askCoach(
       options.selectedChord,
     );
 
+    if (
+      err instanceof GeminiRequestError &&
+      (err.code === 'AUTH_REQUIRED' || err.status === 401)
+    ) {
+      return {
+        ...offline,
+        notice:
+          'Offline Coach Mode — sign in free to unlock 5 live Gemini AI calls/month.',
+      };
+    }
+
+    if (err instanceof GeminiRequestError && err.code === 'QUOTA_EXCEEDED') {
+      return {
+        ...offline,
+        notice: err.message,
+      };
+    }
+
     if (err instanceof GeminiRequestError && err.status === 429) {
       return {
         ...offline,

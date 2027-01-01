@@ -1,4 +1,5 @@
 import { BookOpen, Dumbbell, Sparkles } from "lucide-react";
+import { AiQuotaBadge } from "../../components/AiQuotaBadge";
 import { ProgressionSuggestion } from "./fretnotAiService";
 import { SavedProgressionChord } from "./fretnotTheory";
 import { ProgressionPanel } from "./ProgressionPanel";
@@ -63,7 +64,10 @@ export function FretNotAiPanel({
           <Sparkles size={17} style={{ color: "var(--fn-brass)" }} />
           Guitar AI &amp; Progression
         </h2>
-        <span className="fn-tag">Explain · Progression · Practice</span>
+        <div style={{ display: "inline-flex", alignItems: "center", gap: "0.5rem", flexWrap: "wrap" }}>
+          <AiQuotaBadge compact />
+          <span className="fn-tag">Explain · Progression · Practice</span>
+        </div>
       </div>
 
       <div className="fn-ai-actions">
