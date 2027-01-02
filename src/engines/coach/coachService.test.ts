@@ -25,6 +25,7 @@ import {
   formatCategoryLabel,
   normalizeCoachPayload,
   OFFLINE_COACH_NOTICE,
+  resolveDrillBeats,
   summarizeTelemetry,
 } from './coachService';
 import type {
@@ -267,6 +268,26 @@ describe('coachService telemetry & chord voicing', () => {
     for (const sym of gospel.drill!.chords) {
       expect(chordSymbolToMidiNotes(sym).length).toBeGreaterThanOrEqual(3);
     }
+  });
+
+  it('aligns 5-chord and 6-chord passing progressions into clean 4/4 bars (multiple of 4 beats)', () => {
+    // User's exact R&B secondary dominant passing progression: E7 -> Am9
+    const rnbBeats = resolveDrillBeats(['Dm9', 'G13', 'Cmaj9', 'E7', 'Am9']);
+    expect(rnbBeats).toEqual([2, 2, 1, 1, 2]);
+    expect(rnbBeats.reduce((a, b) => a + b, 0) % 4).toBe(0);
+
+    // Passing diminished on beat 2 into strong-beat Am9
+    const dimBeats = resolveDrillBeats(['Fmaj9', 'G#dim7', 'Am9', 'Gm9', 'C13']);
+    expect(dimBeats).toEqual([1, 1, 2, 2, 2]);
+    expect(dimBeats.reduce((a, b) => a + b, 0) % 4).toBe(0);
+
+    // Respects valid explicit 4/4 beats from Gemini and rejects invalid 5/4 beats
+    expect(
+      resolveDrillBeats(['Dm9', 'G13', 'Cmaj9', 'E7', 'Am9'], [4, 4, 2, 2, 4]),
+    ).toEqual([4, 4, 2, 2, 4]);
+    expect(
+      resolveDrillBeats(['Dm9', 'G13', 'Cmaj9', 'E7', 'Am9'], [2, 2, 2, 2, 2]),
+    ).toEqual([2, 2, 1, 1, 2]);
   });
 });
 

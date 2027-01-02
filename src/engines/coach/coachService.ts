@@ -24,6 +24,8 @@ export interface CoachDrill {
   title: string;
   description: string;
   chords: string[];
+  /** Beat duration per chord in 4/4 time (sum is a multiple of 4 beats). */
+  beats?: number[];
   targetBpm?: number;
   mode?: CoachDrillMode;
 }
@@ -331,6 +333,110 @@ export function chordSymbolToMidiNotes(
   return [...new Set(midis)].sort((a, b) => a - b);
 }
 
+function chordRootPitchClass(symbol: string): number | null {
+  const base = symbol.split('/')[0]?.trim() ?? '';
+  const info = Chord.get(base);
+  const tonic = info.tonic || base.match(/^([A-G][#b]?)/)?.[1] || null;
+  if (!tonic) return null;
+  const midi = Note.midi(`${tonic}4`);
+  return midi !== null ? midi % 12 : null;
+}
+
+function passingChordPriority(chords: string[], idx: number): number {
+  const sym = chords[idx]?.trim() ?? '';
+  if (!sym) return 0;
+
+  // Priority 3: unmistakable passing sonorities (diminished, half-diminished, slash-bass inversions)
+  if (/dim|°|m7b5|ø|\//i.test(sym)) {
+    return 3;
+  }
+
+  const next = chords[idx + 1]?.trim();
+  if (!next) return 0;
+
+  // Altered dominants (7#9, 7b9, 7#5, 7alt) strongly function as passing pull chords
+  if (/7[#b](5|9)|7alt/i.test(sym)) {
+    return 3;
+  }
+
+  const curPc = chordRootPitchClass(sym);
+  const nextPc = chordRootPitchClass(next);
+  if (curPc === null || nextPc === null) return 0;
+
+  // Priority 3: chromatic side-slip by semitone into next chord (e.g. Abm9 -> Gm9)
+  const diff = (nextPc - curPc + 12) % 12;
+  if (diff === 1 || diff === 11) {
+    return 3;
+  }
+
+  // Secondary dominant resolving up a 4th / down a 5th (e.g. E7 -> Am9)
+  const symSuffix = sym.replace(/^[A-G][#b]?/, '');
+  const isDom = !/(maj|m(?!aj)|dim|°|ø)/i.test(symSuffix) && /(7|9|11|13)/.test(symSuffix);
+  if (isDom && diff === 5) {
+    const nextSuffix = next.replace(/^[A-G][#b]?/, '');
+    const resolvesToMinor = /^m(?!aj)/i.test(nextSuffix);
+    // Secondary dominant into minor (V/vi -> vi, V/ii -> ii) outranks diatonic V -> Imaj
+    return resolvesToMinor ? 2 : 1;
+  }
+
+  return 0;
+}
+
+/**
+ * Resolves a musically natural 4/4 beat duration for every chord in a drill
+ * so playback always aligns to full 4-beat bars (never sounding like 5/4).
+ */
+export function resolveDrillBeats(
+  chords: string[],
+  explicitBeats?: number[],
+): number[] {
+  const n = chords.length;
+  if (n === 0) return [];
+
+  if (
+    Array.isArray(explicitBeats) &&
+    explicitBeats.length === n &&
+    explicitBeats.every((b) => typeof b === 'number' && Number.isFinite(b) && b >= 0.5 && b <= 8)
+  ) {
+    const total = explicitBeats.reduce((sum, b) => sum + b, 0);
+    if (total > 0 && Math.abs(total % 4) < 1e-6) {
+      return explicitBeats;
+    }
+  }
+
+  if (n === 1) return [4];
+  if (n === 2) return [2, 2];
+  if (n === 3) {
+    return passingChordPriority(chords, 1) >= 2 ? [1, 1, 2] : [2, 1, 1];
+  }
+  if (n === 4) return [2, 2, 2, 2];
+
+  if (n === 5) {
+    // Fit 5 chords cleanly into 2 bars of 4/4 (8 beats) by pairing the strongest
+    // passing chord (1 beat) with the chord preceding it (1 beat), so the target
+    // chord lands squarely on a strong beat for 2 full beats.
+    let passingIdx = -1;
+    let bestScore = 0;
+    for (let i = 1; i <= 3; i++) {
+      const score = passingChordPriority(chords, i);
+      if (score > bestScore) {
+        bestScore = score;
+        passingIdx = i;
+      }
+    }
+    if (passingIdx === -1) passingIdx = 3;
+
+    const beats = [2, 2, 2, 2, 2];
+    beats[passingIdx - 1] = 1;
+    beats[passingIdx] = 1;
+    return beats;
+  }
+
+  if (n === 6) return [1, 1, 2, 1, 1, 2];
+  if (n === 7) return [1, 1, 1, 1, 1, 1, 2];
+  return chords.map(() => 1);
+}
+
 function formatTelemetryForPrompt(
   telemetry: PracticeTelemetrySnapshot,
   selectedChord?: string | null,
@@ -477,12 +583,17 @@ Return ONLY valid JSON matching this exact schema (no markdown fences or extra t
     "title": "Short genre-authentic drill title",
     "description": "One clear sentence explaining the progression and feel.",
     "chords": ["Fmaj9", "G#dim7", "Am9", "Gm9", "C13"],
+    "beats": [1, 1, 2, 2, 2],
     "targetBpm": 76,
     "mode": "progression"
   }
 }
 
-Rules for drill.chords: provide 4 to 6 chords using standard chord symbols parseable by Tonal.js (e.g. Fmaj9, G#dim7, Am9, Gm9, C13, E7#9, Bm7b5, Cadd9, G/B). mode must be "chords", "progression", or "scale". targetBpm must be between 50 and 140.`;
+Rules for drill.chords & drill.beats:
+- Provide 4 to 6 chords using standard chord symbols parseable by Tonal.js (e.g. Fmaj9, G#dim7, Am9, Gm9, C13, E7#9, Bm7b5, Cadd9, G/B).
+- ALWAYS provide "beats" (same length as "chords") in 4/4 time so the total beats is a clean multiple of 4 (usually 8 beats = 2 bars, or 16 beats = 4 bars).
+- Passing chords should be shorter (e.g. 1 beat sharing a 2-beat slot with the chord before them, like [2, 2, 1, 1, 2] or [1, 1, 2, 2, 2]) so the target chord lands on a strong beat and the progression grooves naturally in 4/4—NEVER 5 equal beats.
+- mode must be "chords", "progression", or "scale". targetBpm must be between 50 and 140.`;
 }
 
 interface RawCoachJson {
@@ -493,6 +604,7 @@ interface RawCoachJson {
     title?: unknown;
     description?: unknown;
     chords?: unknown;
+    beats?: unknown;
     targetBpm?: unknown;
     mode?: unknown;
   };
@@ -546,6 +658,16 @@ export function normalizeCoachPayload(
           ? Math.round(bpmCandidate)
           : 80;
 
+      const rawBeats = Array.isArray(obj.drill.beats)
+        ? obj.drill.beats
+            .map((b) => Number(b))
+            .filter((b) => Number.isFinite(b) && b >= 0.5 && b <= 8)
+        : undefined;
+      const beats = resolveDrillBeats(
+        rawChords,
+        rawBeats && rawBeats.length === rawChords.length ? rawBeats : undefined,
+      );
+
       drill = {
         title:
           typeof obj.drill.title === 'string' && obj.drill.title.trim()
@@ -556,6 +678,7 @@ export function normalizeCoachPayload(
             ? obj.drill.description.trim()
             : 'Play each chord cleanly in time, listening for smooth voice leading.',
         chords: rawChords,
+        beats,
         targetBpm,
         mode,
       };
@@ -783,8 +906,9 @@ export function buildOfflineCoachResponse(
         drill: {
           title: 'R&B Passing Chord Loop in C (IV–#V°7–vi–ii/IV–V/IV)',
           description:
-            'Groove slowly through this authentic R&B passing progression, lingering on Fmaj9 and Am9 while letting G#dim7 and Gm9→C13 glide between them.',
+            'Groove in 4/4: Fmaj9 glides through G#dim7 into a strong 2-beat Am9, then Gm9 → C13 loops smoothly back.',
           chords: ['Fmaj9', 'G#dim7', 'Am9', 'Gm9', 'C13'],
+          beats: [1, 1, 2, 2, 2],
           targetBpm: 74,
           mode: 'progression',
         },
@@ -810,8 +934,9 @@ export function buildOfflineCoachResponse(
         drill: {
           title: 'Gospel 7–3–6–2–5–1 in C',
           description:
-            'Practice crisp 7–3–6 passing motion into Am9 followed by a lush extended turnaround.',
+            'Practice crisp 7–3–6 passing motion (1 beat each) into a 2-beat Am9, then Dm9 → G13 → Cmaj9 in clean 4/4.',
           chords: ['Bm7b5', 'E7#9', 'Am9', 'Dm9', 'G13', 'Cmaj9'],
+          beats: [1, 1, 2, 1, 1, 2],
           targetBpm: 72,
           mode: 'progression',
         },
@@ -837,8 +962,9 @@ export function buildOfflineCoachResponse(
         drill: {
           title: 'Late-Night Neo-Soul Chromatic Loop',
           description:
-            'Flow through Fmaj9 → E7#9 → Am9 with a silky chromatic side-slip through Abm9 → Gm9 → C13.',
+            'Flow in 4/4 through Fmaj9 → E7#9 (2 beats each), then chromatic walkdown Am9 → Abm9 → Gm9 → C13 (1 beat each).',
           chords: ['Fmaj9', 'E7#9', 'Am9', 'Abm9', 'Gm9', 'C13'],
+          beats: [2, 2, 1, 1, 1, 1],
           targetBpm: 74,
           mode: 'progression',
         },
@@ -864,8 +990,9 @@ export function buildOfflineCoachResponse(
         drill: {
           title: 'Stepwise Pop Slash-Bass Progression',
           description:
-            'Connect Cadd9 to Fmaj7 using smooth G/B and C/G passing bass inversions.',
+            'Connect Cadd9 to Fmaj7 in 4/4 using quick 1-beat G/B and C/G passing bass inversions.',
           chords: ['Cadd9', 'G/B', 'Am7', 'C/G', 'Fmaj7'],
+          beats: [1, 1, 2, 2, 2],
           targetBpm: 84,
           mode: 'progression',
         },

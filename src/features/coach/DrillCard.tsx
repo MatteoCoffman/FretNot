@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import {
   chordSymbolToMidiNotes,
+  resolveDrillBeats,
   type CoachResponse,
 } from '../../engines/coach/coachService';
 import { audioEngine } from '../../engines/audio/webAudioEngine';
@@ -51,6 +52,11 @@ export function DrillCard({ response }: DrillCardProps) {
     audioEngine.playChord(midis, 1.4, 24);
   };
 
+  const drillBeats = drill ? resolveDrillBeats(drill.chords, drill.beats) : [];
+  const hasVariedRhythm =
+    drillBeats.length > 1 &&
+    drillBeats.some((b) => Math.abs(b - drillBeats[0]) > 1e-6);
+
   const handleHearProgression = async () => {
     if (!drill || drill.chords.length === 0) return;
 
@@ -61,24 +67,34 @@ export function DrillCard({ response }: DrillCardProps) {
 
     await audioEngine.init();
     const bpm = drill.targetBpm ?? 80;
-    // Two beats per chord feels musical and steady for auditioning progressions
-    const stepMs = Math.max(750, Math.min(2200, Math.round((60 / bpm) * 2 * 1000)));
-    const durationSec = Math.max(0.9, (stepMs / 1000) * 0.92);
+    const msPerBeat = Math.max(380, Math.min(1100, Math.round((60 / bpm) * 1000)));
+    const beats = resolveDrillBeats(drill.chords, drill.beats);
 
+    let elapsedMs = 0;
     drill.chords.forEach((symbol, idx) => {
+      const chordBeats = beats[idx] ?? 2;
+      const chordMs = Math.round(chordBeats * msPerBeat);
+      const isLast = idx === drill.chords.length - 1;
+      const durationSec = Math.max(
+        0.45,
+        (chordMs / 1000) * (isLast ? 1.08 : 0.94),
+      );
+      const startAtMs = elapsedMs;
+      elapsedMs += chordMs;
+
       const timerId = window.setTimeout(() => {
         setPlayingIdx(idx);
         setSelectedChordIdx(idx);
         const midis = chordSymbolToMidiNotes(symbol);
-        audioEngine.playChord(midis, durationSec, 28);
-      }, idx * stepMs);
+        audioEngine.playChord(midis, durationSec, chordBeats <= 1 ? 18 : 26);
+      }, startAtMs);
       timersRef.current.push(timerId);
     });
 
     const endTimerId = window.setTimeout(() => {
       setPlayingIdx(null);
       timersRef.current = [];
-    }, drill.chords.length * stepMs + 250);
+    }, elapsedMs + 250);
     timersRef.current.push(endTimerId);
   };
 
@@ -186,47 +202,70 @@ export function DrillCard({ response }: DrillCardProps) {
 
             {drill.targetBpm && (
               <span className="rounded-lg border border-[var(--line)] bg-[var(--panel)] px-2.5 py-1 text-xs font-mono-tech text-[var(--ivory)]">
-                {drill.targetBpm} BPM
+                4/4 · {drill.targetBpm} BPM
               </span>
             )}
           </div>
 
-          {/* Interactive Chord Strip */}
+          {/* Interactive Chord Strip (with 4/4 barlines & beat durations) */}
           <div className="mt-3.5 flex flex-wrap items-center gap-2">
-            {drill.chords.map((symbol, idx) => {
-              const isPlaying = playingIdx === idx;
-              const isSelected = selectedChordIdx === idx;
-              return (
-                <div
-                  key={`${symbol}-${idx}`}
-                  className="flex items-center gap-2"
-                >
-                  <button
-                    type="button"
-                    onClick={() => void handlePreviewSingleChord(symbol, idx)}
-                    title={`Click to hear ${symbol} and select for Guitar Studio`}
-                    className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 font-mono-tech text-sm font-semibold transition ${
-                      isPlaying
-                        ? 'border-[var(--ember)] bg-[var(--brass)]/30 text-[var(--ivory)] shadow-[0_0_16px_rgba(232,194,122,0.35)] scale-[1.03]'
-                        : isSelected
-                          ? 'border-[var(--brass)]/60 bg-[var(--panel-raised)] text-[var(--ember)]'
-                          : 'border-[var(--line)] bg-[var(--panel)] text-[var(--ivory)] hover:border-[var(--line-strong)]'
-                    }`}
+            {(() => {
+              let beatCursor = 0;
+              return drill.chords.map((symbol, idx) => {
+                const isPlaying = playingIdx === idx;
+                const isSelected = selectedChordIdx === idx;
+                const chordBeats = drillBeats[idx] ?? 2;
+                const showBarlineBefore =
+                  idx > 0 && beatCursor > 0 && Math.abs(beatCursor % 4) < 1e-6;
+                beatCursor += chordBeats;
+                const beatLabel = Number.isInteger(chordBeats)
+                  ? `${chordBeats}b`
+                  : `${chordBeats}b`;
+                return (
+                  <div
+                    key={`${symbol}-${idx}`}
+                    className="flex items-center gap-2"
                   >
-                    <Volume2 className="h-3.5 w-3.5 opacity-70" />
-                    {symbol}
-                  </button>
-                  {idx < drill.chords.length - 1 && (
-                    <span
-                      aria-hidden="true"
-                      className="text-xs text-[var(--ivory-muted)]/60"
+                    {showBarlineBefore && (
+                      <span
+                        aria-hidden="true"
+                        title="4/4 Barline"
+                        className="mx-0.5 h-6 w-px bg-[var(--brass)]/40"
+                      />
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void handlePreviewSingleChord(symbol, idx)}
+                      title={`Click to hear ${symbol} (${chordBeats} beat${chordBeats === 1 ? '' : 's'} in 4/4) and select for Guitar Studio`}
+                      className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 font-mono-tech text-sm font-semibold transition ${
+                        isPlaying
+                          ? 'border-[var(--ember)] bg-[var(--brass)]/30 text-[var(--ivory)] shadow-[0_0_16px_rgba(232,194,122,0.35)] scale-[1.03]'
+                          : isSelected
+                            ? 'border-[var(--brass)]/60 bg-[var(--panel-raised)] text-[var(--ember)]'
+                            : 'border-[var(--line)] bg-[var(--panel)] text-[var(--ivory)] hover:border-[var(--line-strong)]'
+                      }`}
                     >
-                      →
-                    </span>
-                  )}
-                </div>
-              );
-            })}
+                      <Volume2 className="h-3.5 w-3.5 opacity-70" />
+                      <span>{symbol}</span>
+                      {hasVariedRhythm && (
+                        <span className="rounded bg-white/5 px-1 py-0.5 text-[10px] font-normal text-[var(--ivory-muted)]">
+                          {beatLabel}
+                        </span>
+                      )}
+                    </button>
+                    {idx < drill.chords.length - 1 &&
+                      !(Math.abs(beatCursor % 4) < 1e-6) && (
+                        <span
+                          aria-hidden="true"
+                          className="text-xs text-[var(--ivory-muted)]/60"
+                        >
+                          →
+                        </span>
+                      )}
+                  </div>
+                );
+              });
+            })()}
           </div>
 
           {/* 1-Click Executable Drill Actions */}
