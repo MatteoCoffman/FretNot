@@ -1,4 +1,6 @@
+import crypto from "node:crypto";
 import { describe, expect, it } from "vitest";
+import { parseServiceAccount, verifyIdTokenWithKey } from "./firebaseAdmin";
 import {
   FREE_MONTHLY_AI_CALLS,
   MAX_PROMPT_CHARS,
@@ -129,5 +131,87 @@ describe("geminiSecurity quota & plan resolution", () => {
       plan: "pro",
       limit: PRO_MONTHLY_AI_CALLS,
     });
+  });
+});
+
+function signTestJwt(
+  payload: Record<string, unknown>,
+  privateKeyPem: string,
+  header: Record<string, unknown> = { alg: "RS256", kid: "test-key" }
+): string {
+  const b64u = (obj: unknown) =>
+    Buffer.from(JSON.stringify(obj), "utf8")
+      .toString("base64")
+      .replace(/=/g, "")
+      .replace(/\+/g, "-")
+      .replace(/\//g, "_");
+  const signingInput = `${b64u(header)}.${b64u(payload)}`;
+  const signer = crypto.createSign("RSA-SHA256");
+  signer.update(signingInput);
+  signer.end();
+  const sig = signer
+    .sign(privateKeyPem)
+    .toString("base64")
+    .replace(/=/g, "")
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_");
+  return `${signingInput}.${sig}`;
+}
+
+describe("firebaseAdmin native RS256 verification & service account parsing", () => {
+  it("parses raw and base64-encoded service account JSON", () => {
+    const rawJson = JSON.stringify({
+      project_id: "theorycoach-e003e",
+      client_email: "firebase-adminsdk@theorycoach-e003e.iam.gserviceaccount.com",
+      private_key: "-----BEGIN PRIVATE KEY-----\\nABC\\n-----END PRIVATE KEY-----\\n",
+    });
+
+    const parsedDirect = parseServiceAccount(rawJson);
+    expect(parsedDirect?.projectId).toBe("theorycoach-e003e");
+    expect(parsedDirect?.privateKey).toContain("\nABC\n");
+
+    const b64 = Buffer.from(rawJson, "utf8").toString("base64");
+    const parsedB64 = parseServiceAccount(b64);
+    expect(parsedB64?.clientEmail).toBe(
+      "firebase-adminsdk@theorycoach-e003e.iam.gserviceaccount.com"
+    );
+  });
+
+  it("verifies valid RS256 Firebase ID tokens and rejects expired or wrong-audience tokens", () => {
+    const { publicKey, privateKey } = crypto.generateKeyPairSync("rsa", {
+      modulusLength: 2048,
+      publicKeyEncoding: { type: "spki", format: "pem" },
+      privateKeyEncoding: { type: "pkcs8", format: "pem" },
+    });
+
+    const nowSec = 1_800_000_000;
+    const validToken = signTestJwt(
+      {
+        aud: "theorycoach-e003e",
+        iss: "https://securetoken.google.com/theorycoach-e003e",
+        sub: "user-123",
+        email: "player@example.com",
+        iat: nowSec - 60,
+        exp: nowSec + 3600,
+      },
+      privateKey
+    );
+
+    expect(
+      verifyIdTokenWithKey(validToken, "theorycoach-e003e", publicKey, nowSec)
+    ).toEqual({
+      uid: "user-123",
+      email: "player@example.com",
+    });
+
+    // Wrong project audience
+    expect(
+      verifyIdTokenWithKey(validToken, "other-project", publicKey, nowSec)
+    ).toBeNull();
+
+    // Expired token
+    expect(
+      verifyIdTokenWithKey(validToken, "theorycoach-e003e", publicKey, nowSec + 4000)
+    ).toBeNull();
   });
 });

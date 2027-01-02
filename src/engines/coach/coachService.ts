@@ -1213,6 +1213,16 @@ export async function askCoach(
       };
     }
 
+    if (
+      err instanceof GeminiRequestError &&
+      !err.rawMessage.includes('GEMINI_API_KEY')
+    ) {
+      return {
+        ...offline,
+        notice: `Offline Coach Mode — ${err.message}`,
+      };
+    }
+
     return offline;
   }
 }
