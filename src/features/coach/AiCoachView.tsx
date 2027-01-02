@@ -14,19 +14,19 @@ import {
   gatherPracticeTelemetry,
   summarizeTelemetry,
   type CoachActionKind,
-  type CoachResponse,
   type PracticeTelemetrySnapshot,
 } from '../../engines/coach/coachService';
 import { useAppStore } from '../../store/useAppStore';
+import { useCoachStore } from '../../store/useCoachStore';
 import { useLiveMidiStore } from '../../store/useLiveMidiStore';
 import { AiQuotaBadge } from '../../components/AiQuotaBadge';
 import { DrillCard } from './DrillCard';
 import { TelemetrySummary } from './TelemetrySummary';
 
 const SUGGESTED_QUESTIONS = [
+  'How do I use passing chords in R&B and Neo-Soul?',
+  'Give me a Gospel 7-3-6 turnaround in C',
   'How do I use passing diminished chords in a jazz ballad?',
-  'Give me a blues turnaround drill in C',
-  'How can I stop rushing chord transitions?',
   'Explain close-position inversions and voice leading',
 ];
 
@@ -42,7 +42,10 @@ export function AiCoachView() {
   const [coachLoading, setCoachLoading] = useState(false);
   const [activeAction, setActiveAction] = useState<CoachActionKind | null>(null);
   const [question, setQuestion] = useState('');
-  const [responses, setResponses] = useState<CoachResponse[]>([]);
+  const responses = useCoachStore((s) => s.responses);
+  const addResponse = useCoachStore((s) => s.addResponse);
+  const ensureInitialResponse = useCoachStore((s) => s.ensureInitialResponse);
+  const keepLatestOnly = useCoachStore((s) => s.keepLatestOnly);
 
   const loadTelemetry = useCallback(async () => {
     setTelemetryLoading(true);
@@ -59,15 +62,12 @@ export function AiCoachView() {
     let active = true;
     void loadTelemetry().then((snap) => {
       if (!active || !snap) return;
-      setResponses((prev) => {
-        if (prev.length > 0) return prev;
-        return [buildOfflineCoachResponse('analyze', snap)];
-      });
+      ensureInitialResponse(buildOfflineCoachResponse('analyze', snap));
     });
     return () => {
       active = false;
     };
-  }, [loadTelemetry]);
+  }, [loadTelemetry, ensureInitialResponse]);
 
   // Combine persisted Dexie telemetry with real-time live MIDI chord updates
   const liveTelemetry = useMemo(
@@ -100,13 +100,13 @@ export function AiCoachView() {
           telemetry: mergedTelemetry,
         });
 
-        setResponses((prev) => [result, ...prev]);
+        addResponse(result);
       } finally {
         setCoachLoading(false);
         setActiveAction(null);
       }
     },
-    [],
+    [addResponse],
   );
 
   const handleSubmitQuestion = (e: FormEvent) => {
@@ -149,7 +149,7 @@ export function AiCoachView() {
           {responses.length > 1 && (
             <button
               type="button"
-              onClick={() => setResponses((prev) => prev.slice(0, 1))}
+              onClick={keepLatestOnly}
               className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--line)] bg-[var(--panel)] px-3 py-1.5 text-xs font-medium text-[var(--ivory-muted)] transition hover:border-[var(--line-strong)] hover:text-[var(--ivory)]"
             >
               <Trash2 className="h-3.5 w-3.5" />

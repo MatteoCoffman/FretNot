@@ -449,11 +449,11 @@ export function buildCoachPrompt(
       break;
     }
     case 'custom':
-      taskInstruction = `Answer the musician's question concisely with practical piano/guitar guidance and an actionable drill: "${customQuestion?.trim() || 'Give me a focused harmonic practice routine.'}"`;
+      taskInstruction = `Answer the musician's question with deep, genre-authentic piano/guitar theory guidance and a playable 4-to-6 chord drill that genuinely sounds like the requested genre: "${customQuestion?.trim() || 'Give me a focused harmonic practice routine.'}"`;
       break;
   }
 
-  return `You are FretNot, a warm, precise master piano & guitar music theory coach.
+  return `You are FretNot, a versatile master piano & guitar music theory coach fluent across R&B, Neo-Soul, Gospel, Pop, Rock, Funk, Blues, Classical, and Jazz.
 
 PLAYER TELEMETRY:
 ${telemetryBlock}
@@ -461,21 +461,28 @@ ${telemetryBlock}
 TASK:
 ${taskInstruction}
 
+GENRE AUTHENTICITY RULES:
+- Match the EXACT musical style asked for. Do NOT default to vintage jazz ii-V-I clichés unless the user asks for jazz.
+- For R&B / Neo-Soul: use lush maj9, m9, m11, 9sus4, 7#9, 7#5, #Vdim7 → vi, gospel 7-3-6 (viiø7 → III7#9 → vi9), secondary ii-V into IV, or chromatic minor-9 side-slipping (e.g. Fmaj9 → G#dim7 → Am9 → Gm9 → C13 or Fmaj9 → E7#9 → Am9 → Abm9 → Gm9 → C9sus4).
+- For Gospel: emphasize 7-3-6-2-5-1 movement, 6/9 tonics, altered dominants, and stepwise slash-bass walkups.
+- For Pop / Singer-Songwriter: use add9, sus2, and smooth first-inversion slash-bass passing chords (like C → G/B → Am7 → Fmaj7).
+- Explain WHY each passing or color chord works (bass line, voice-leading semitone pulls, and emotional feel).
+
 Return ONLY valid JSON matching this exact schema (no markdown fences or extra text):
 {
   "headline": "Short punchy coaching title (max 10 words)",
-  "feedback": "2-4 concise, encouraging, musically specific sentences grounded in the player's telemetry or chord.",
+  "feedback": "3-4 concise, musically specific sentences grounded in the exact genre, voice leading, or player telemetry.",
   "tips": ["Actionable tip 1", "Actionable tip 2", "Actionable tip 3"],
   "drill": {
-    "title": "Short drill title",
-    "description": "One clear sentence explaining how to practice this drill.",
-    "chords": ["Dm9", "G13", "Cmaj9", "A7"],
-    "targetBpm": 80,
+    "title": "Short genre-authentic drill title",
+    "description": "One clear sentence explaining the progression and feel.",
+    "chords": ["Fmaj9", "G#dim7", "Am9", "Gm9", "C13"],
+    "targetBpm": 76,
     "mode": "progression"
   }
 }
 
-Rules for drill.chords: use standard chord symbols parseable by Tonal.js (e.g. Cmaj7, Dm9, G13, F#dim7, Am7, Bbmaj7). mode must be "chords", "progression", or "scale". targetBpm must be between 50 and 140.`;
+Rules for drill.chords: provide 4 to 6 chords using standard chord symbols parseable by Tonal.js (e.g. Fmaj9, G#dim7, Am9, Gm9, C13, E7#9, Bm7b5, Cadd9, G/B). mode must be "chords", "progression", or "scale". targetBpm must be between 50 and 140.`;
 }
 
 interface RawCoachJson {
@@ -748,6 +755,124 @@ export function buildOfflineCoachResponse(
         lower.includes('voice'))
     ) {
       return buildChordExplanationOffline(chordTokenMatch[1], action, q);
+    }
+
+    const isRnbOrNeoSoul =
+      /\br\s*&\s*b\b|\brnb\b|neo[\s-]?soul|\bsoul\b/i.test(q);
+    const isGospel = /\bgospel\b|7[\s-]?3[\s-]?6/i.test(q);
+    const isPassing =
+      lower.includes('passing') ||
+      lower.includes('walkup') ||
+      lower.includes('walk-up') ||
+      lower.includes('side-slip') ||
+      lower.includes('turnaround');
+
+    if (isRnbOrNeoSoul && isPassing) {
+      return {
+        id: makeResponseId(),
+        action,
+        promptSummary: q,
+        headline: 'R&B & Neo-Soul Passing Chords (IV → #Vdim7 → vi)',
+        feedback:
+          'Modern R&B passing chords create silky tension by targeting the vi chord (Am9) or looping smoothly back to IV (Fmaj9). Moving Fmaj9 → G#dim7 → Am9 gives a soulful chromatic bass walk-up (G# → A), while dropping through Gm9 → C13 acts as a lush secondary ii–V that pulls right back into Fmaj9.',
+        tips: [
+          'Keep a smooth top melody note (like G or B) singing across Fmaj9 → G#dim7 → Am9 while the bass climbs.',
+          'Try chromatic m9 side-slipping (Am9 → Abm9 → Gm9 → C13) on beat 4 for that signature Erykah Badu / D\'Angelo pocket.',
+          'Swap G#dim7 for E7#9 (or add Bm7b5 → E7#9 → Am9) whenever you want a heavier Gospel 7–3–6 pull into the vi chord.',
+        ],
+        drill: {
+          title: 'R&B Passing Chord Loop in C (IV–#V°7–vi–ii/IV–V/IV)',
+          description:
+            'Groove slowly through this authentic R&B passing progression, lingering on Fmaj9 and Am9 while letting G#dim7 and Gm9→C13 glide between them.',
+          chords: ['Fmaj9', 'G#dim7', 'Am9', 'Gm9', 'C13'],
+          targetBpm: 74,
+          mode: 'progression',
+        },
+        source: 'offline',
+        notice: OFFLINE_COACH_NOTICE,
+        createdAt: Date.now(),
+      };
+    }
+
+    if (isGospel) {
+      return {
+        id: makeResponseId(),
+        action,
+        promptSummary: q,
+        headline: 'Gospel 7–3–6 Passing Turnaround',
+        feedback:
+          'The Gospel 7–3–6 progression (Bm7b5 → E7#9 → Am9) is one of the richest passing movements in R&B and Gospel. It treats the vi chord (Am9) as a temporary minor home using a gritty altered dominant (E7#9), then glides smoothly into Dm9 → G13 → Cmaj9.',
+        tips: [
+          'Accent the #9 (G natural) on top of E7#9 so it resolves cleanly down or holds as the b7 of Am9.',
+          'Play Bm7b5 and E7#9 as quick 2-beat passing chords leading into a lush, held Am9.',
+          'Use light arpeggiation (rolling the chord bottom-to-top) on Am9 and Cmaj9 for authentic Gospel phrasing.',
+        ],
+        drill: {
+          title: 'Gospel 7–3–6–2–5–1 in C',
+          description:
+            'Practice crisp 7–3–6 passing motion into Am9 followed by a lush extended turnaround.',
+          chords: ['Bm7b5', 'E7#9', 'Am9', 'Dm9', 'G13', 'Cmaj9'],
+          targetBpm: 72,
+          mode: 'progression',
+        },
+        source: 'offline',
+        notice: OFFLINE_COACH_NOTICE,
+        createdAt: Date.now(),
+      };
+    }
+
+    if (isRnbOrNeoSoul) {
+      return {
+        id: makeResponseId(),
+        action,
+        promptSummary: q,
+        headline: 'Neo-Soul & R&B Extended Chord Pocket',
+        feedback:
+          'Neo-Soul harmony centers around warm major 9th and minor 9th voicings anchored on IV (Fmaj9) and vi (Am9) rather than a bright I chord. Linking them with an altered III7 (E7#9) and chromatic minor-9 passing motion (Am9 → Abm9 → Gm9 → C13) creates effortless late-night R&B movement.',
+        tips: [
+          'Play rootless 3–5–7–9 right-hand shapes over single bass notes (or octaves) in the left hand.',
+          'Squeeze Abm9 in on the "and of 4" between Am9 and Gm9 for instant neo-soul glide.',
+          'Keep your tempo unhurried (70–78 BPM) and lay slightly behind the click for an authentic R&B feel.',
+        ],
+        drill: {
+          title: 'Late-Night Neo-Soul Chromatic Loop',
+          description:
+            'Flow through Fmaj9 → E7#9 → Am9 with a silky chromatic side-slip through Abm9 → Gm9 → C13.',
+          chords: ['Fmaj9', 'E7#9', 'Am9', 'Abm9', 'Gm9', 'C13'],
+          targetBpm: 74,
+          mode: 'progression',
+        },
+        source: 'offline',
+        notice: OFFLINE_COACH_NOTICE,
+        createdAt: Date.now(),
+      };
+    }
+
+    if (lower.includes('pop') && isPassing) {
+      return {
+        id: makeResponseId(),
+        action,
+        promptSummary: q,
+        headline: 'Pop Slash-Bass Passing Chords',
+        feedback:
+          'Pop passing chords shine through smooth stepwise bass lines rather than heavy chromatic tension. Inserting first-inversion chords like G/B between Cadd9 and Am7 creates an instantly singable descending bass line (C → B → A → G → F).',
+        tips: [
+          'Keep the top two notes (D and G) steady while the left hand walks down C → B → A.',
+          'Use C/E as a bright ascending passing chord to connect Dm7 up into Fmaj7.',
+          'Try gentle eighth-note pulsing in the right hand with sustained bass octaves underneath.',
+        ],
+        drill: {
+          title: 'Stepwise Pop Slash-Bass Progression',
+          description:
+            'Connect Cadd9 to Fmaj7 using smooth G/B and C/G passing bass inversions.',
+          chords: ['Cadd9', 'G/B', 'Am7', 'C/G', 'Fmaj7'],
+          targetBpm: 84,
+          mode: 'progression',
+        },
+        source: 'offline',
+        notice: OFFLINE_COACH_NOTICE,
+        createdAt: Date.now(),
+      };
     }
 
     if (lower.includes('diminished') || lower.includes('passing')) {

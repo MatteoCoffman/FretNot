@@ -242,6 +242,32 @@ describe('coachService telemetry & chord voicing', () => {
     expect(offline.feedback).toContain('Ear: Intervals');
     expect(offline.drill?.title).toContain('Ear-to-Keyboard');
   });
+
+  it('serves genre-authentic R&B passing chords and Gospel 7-3-6 drills instead of vintage jazz', () => {
+    const empty = summarizeTelemetry([], [], []);
+    const rnb = buildOfflineCoachResponse(
+      'custom',
+      empty,
+      'How to use passing chords in r&b',
+    );
+    expect(rnb.headline).toContain('R&B');
+    expect(rnb.drill?.chords).toEqual(['Fmaj9', 'G#dim7', 'Am9', 'Gm9', 'C13']);
+    for (const sym of rnb.drill!.chords) {
+      expect(chordSymbolToMidiNotes(sym).length).toBeGreaterThanOrEqual(3);
+    }
+
+    const gospel = buildOfflineCoachResponse(
+      'custom',
+      empty,
+      'Give me a Gospel 7-3-6 turnaround in C',
+    );
+    expect(gospel.headline).toContain('Gospel');
+    expect(gospel.drill?.chords).toContain('Bm7b5');
+    expect(gospel.drill?.chords).toContain('E7#9');
+    for (const sym of gospel.drill!.chords) {
+      expect(chordSymbolToMidiNotes(sym).length).toBeGreaterThanOrEqual(3);
+    }
+  });
 });
 
 describe('askCoach end-to-end with mocked fetch', () => {

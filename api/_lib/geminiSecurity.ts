@@ -134,3 +134,51 @@ export function resolvePlanLimit(
   }
   return { plan: "free", limit: FREE_MONTHLY_AI_CALLS };
 }
+
+export const DEFAULT_PRIMARY_MODEL = "gemini-3.5-flash";
+export const DEFAULT_FALLBACK_MODELS = [
+  "gemini-2.5-flash",
+  "gemini-3.5-flash-lite",
+];
+
+export function getGeminiModelChain(
+  env: Record<string, string | undefined>
+): string[] {
+  const primary = env.GEMINI_MODEL?.trim() || DEFAULT_PRIMARY_MODEL;
+  const customFallbacks = (env.GEMINI_FALLBACK_MODELS ?? "")
+    .split(",")
+    .map((m) => m.trim())
+    .filter(Boolean);
+
+  const chain = [
+    primary,
+    ...(customFallbacks.length > 0 ? customFallbacks : DEFAULT_FALLBACK_MODELS),
+  ];
+
+  return Array.from(new Set(chain));
+}
+
+export function isRetryableGeminiError(
+  status: number,
+  bodyText: string
+): boolean {
+  if (
+    status === 503 ||
+    status === 502 ||
+    status === 504 ||
+    status === 500 ||
+    status === 404
+  ) {
+    return true;
+  }
+  if (status === 429) {
+    const lower = bodyText.toLowerCase();
+    return (
+      lower.includes("high demand") ||
+      lower.includes("overloaded") ||
+      lower.includes("try again") ||
+      lower.includes("temporarily unavailable")
+    );
+  }
+  return false;
+}

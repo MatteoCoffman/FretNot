@@ -7,6 +7,8 @@ import {
   PRO_MONTHLY_AI_CALLS,
   extractBearerToken,
   getCurrentUsageMonth,
+  getGeminiModelChain,
+  isRetryableGeminiError,
   parseAllowedOrigins,
   resolveAllowedCorsOrigin,
   resolvePlanLimit,
@@ -131,6 +133,26 @@ describe("geminiSecurity quota & plan resolution", () => {
       plan: "pro",
       limit: PRO_MONTHLY_AI_CALLS,
     });
+  });
+
+  it("builds deduplicated Gemini fallback model chain and identifies retryable overload errors", () => {
+    expect(getGeminiModelChain({})).toEqual([
+      "gemini-3.5-flash",
+      "gemini-2.5-flash",
+      "gemini-3.5-flash-lite",
+    ]);
+    expect(
+      getGeminiModelChain({
+        GEMINI_MODEL: "gemini-2.5-flash",
+        GEMINI_FALLBACK_MODELS: "gemini-3.5-flash-lite, gemini-2.5-flash",
+      })
+    ).toEqual(["gemini-2.5-flash", "gemini-3.5-flash-lite"]);
+
+    expect(isRetryableGeminiError(503, "Model is overloaded")).toBe(true);
+    expect(isRetryableGeminiError(404, "Model not found")).toBe(true);
+    expect(isRetryableGeminiError(429, "High demand — try again later")).toBe(true);
+    expect(isRetryableGeminiError(429, "Quota exceeded for project")).toBe(false);
+    expect(isRetryableGeminiError(400, "Invalid request")).toBe(false);
   });
 });
 

@@ -6,11 +6,11 @@ import {
   verifyBearerUser,
 } from "./_lib/firebaseAdmin.js";
 import {
+  getGeminiModelChain,
+  isRetryableGeminiError,
   resolveAllowedCorsOrigin,
   validatePrompt,
 } from "./_lib/geminiSecurity.js";
-
-const DEFAULT_MODEL = process.env.GEMINI_MODEL || "gemini-3.5-flash";
 
 function applyCors(
   req: VercelRequest,
@@ -114,29 +114,54 @@ export default async function handler(
     });
   }
 
-  const model = DEFAULT_MODEL;
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+  const modelsToTry = getGeminiModelChain(process.env);
+  let lastStatus = 502;
+  let lastErrorDetail = "Failed to reach Gemini upstream.";
+  let lastModel = modelsToTry[0];
 
-  let upstream: Response;
-  try {
-    upstream = await fetch(endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: validation.prompt }] }],
-        generationConfig: { temperature: 0.65 },
-      }),
-    });
-  } catch (err) {
-    await refundAiQuotaCall(verifiedUser.uid, quota.usage.month);
-    return res.status(502).json({
-      error:
-        err instanceof Error ? err.message : "Failed to reach Gemini upstream.",
-    });
-  }
+  for (let i = 0; i < modelsToTry.length; i++) {
+    const model = modelsToTry[i];
+    lastModel = model;
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
 
-  if (!upstream.ok) {
-    await refundAiQuotaCall(verifiedUser.uid, quota.usage.month);
+    let upstream: Response;
+    try {
+      upstream = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          contents: [{ parts: [{ text: validation.prompt }] }],
+          generationConfig: { temperature: 0.65 },
+        }),
+      });
+    } catch (err) {
+      lastStatus = 502;
+      lastErrorDetail =
+        err instanceof Error ? err.message : "Failed to reach Gemini upstream.";
+      if (i < modelsToTry.length - 1) continue;
+      await refundAiQuotaCall(verifiedUser.uid, quota.usage.month);
+      return res.status(502).json({ error: lastErrorDetail, model });
+    }
+
+    if (upstream.ok) {
+      const data = (await upstream.json()) as {
+        candidates?: Array<{
+          content?: { parts?: Array<{ text?: string }> };
+        }>;
+      };
+      const text =
+        data?.candidates?.[0]?.content?.parts
+          ?.map((part) => part.text ?? "")
+          .join(" ")
+          .trim() ?? "";
+
+      return res.status(200).json({
+        text,
+        model,
+        usage: quota.usage,
+      });
+    }
+
     const message = await upstream.text();
     let detail = message || "Gemini request failed.";
     try {
@@ -149,31 +174,30 @@ export default async function handler(
     } catch {
       // keep raw text
     }
-    return res.status(upstream.status).json({
-      error: detail,
-      model,
-      hint:
-        upstream.status === 404
-          ? `Model not found — check GEMINI_MODEL or use ${DEFAULT_MODEL}.`
-          : upstream.status === 429
-            ? "Quota or rate limit exceeded"
-            : undefined,
-    });
+
+    lastStatus = upstream.status;
+    lastErrorDetail = detail;
+
+    // Automatically fall back to secondary Flash model on transient overload/404
+    if (
+      i < modelsToTry.length - 1 &&
+      isRetryableGeminiError(upstream.status, detail)
+    ) {
+      continue;
+    }
+
+    break;
   }
 
-  const data = (await upstream.json()) as {
-    candidates?: Array<{
-      content?: { parts?: Array<{ text?: string }> };
-    }>;
-  };
-  const text =
-    data?.candidates?.[0]?.content?.parts
-      ?.map((part) => part.text ?? "")
-      .join(" ")
-      .trim() ?? "";
-
-  return res.status(200).json({
-    text,
-    usage: quota.usage,
+  await refundAiQuotaCall(verifiedUser.uid, quota.usage.month);
+  return res.status(lastStatus).json({
+    error: lastErrorDetail,
+    model: lastModel,
+    hint:
+      lastStatus === 404
+        ? `Model not found — check GEMINI_MODEL or available Flash models.`
+        : lastStatus === 429
+          ? "Quota or rate limit exceeded"
+          : undefined,
   });
 }
